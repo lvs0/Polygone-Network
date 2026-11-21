@@ -112,14 +112,12 @@
 | Dépendances non auditées | moyen | `Cargo.lock` ; audit à exécuter |
 | Horloges dérivées | moyen | fenêtre ±300 s ; à surveiller en multi-hôte |
 
-## 8. Prochain travail prioritaire
+## 8. Prochain travail prioritaire — actualisé 2026-11-21
 
-1. **`F1-API-01`** — stabiliser les contrats des domaines encore absents (identity, resources, settings, events).
-2. **`F1-OBS-01`** — exporter un rapport de diagnostic agrégé, sans secret.
-3. **`F1-PROOF-01`** — dès qu'un second hôte est disponible, exécuter la procédure
-   et remplir ses preuves.
-4. **`F1-PROOF-02`** — exécuter la CI après autorisation de push.
-
+1. **F1-OBS-01** — export de diagnostic CLI JSON sans secret : TESTED localement le 2026-11-21 ; intégration UI distincte.
+2. **F1-SEC-04** — ouvrir les écritures bornées identité/réglages ; ne pas confondre avec F1-SEC-02 (TOFU/strict, déjà testé).
+3. **F1-PROOF-01** — compléter la preuve physique LAN/NAT ; l'essai Hope ↔ Cue en WAN Tailscale est documenté au project/STATUS.md §11.
+4. **F1-PROOF-02** — rejouer la CI après toute modification destinée à être publiée.
 ---
 
 ## 8 bis. Incrément 2026-11-15 — supervision agrégée et Device Reuse

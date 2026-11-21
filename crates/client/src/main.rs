@@ -13,6 +13,7 @@
 //! « On voit rien. Et c'est comme ça que ça devrait être. »
 
 mod demo;
+mod diagnostic;
 mod duress;
 mod exec;
 mod hide;
@@ -85,6 +86,12 @@ enum Commands {
     },
     /// Diagnostic des capacités réellement mesurées, réservables et contraintes.
     Doctor,
+    /// Rapport de diagnostic exportable (JSON stable), sans secret.
+    Diagnostic {
+        /// Écrire le rapport JSON ici (`-` = sortie standard). Sans option : affichage lisible.
+        #[arg(long)]
+        export: Option<String>,
+    },
     /// Choisir un profil d'usage (sobre|equilibre|genereux) et écrire les seuils.
     Profil {
         /// Profil à écrire ; sans argument, affiche le profil courant.
@@ -1025,6 +1032,12 @@ async fn main() -> Result<()> {
         print!("{report}");
         return Ok(());
     }
+    // Le diagnostic agrégé lit l'état local et interroge le daemon, mais ne
+    // crée jamais d'identité : il doit fonctionner sur une machine nue.
+    if let Some(Commands::Diagnostic { export }) = args.command.as_ref() {
+        diagnostic::run(export.as_deref())?;
+        return Ok(());
+    }
     // Un profil écrit une config relue par polygoned : aucune identité, aucun
     // bail, aucun accès réseau.
     if let Some(Commands::Profil { nom, config }) = args.command.as_ref() {
@@ -1499,7 +1512,7 @@ async fn main() -> Result<()> {
         Some(Commands::Node { .. }) => {
             unreachable!("handled before identity load")
         }
-        Some(Commands::Doctor) => {
+        Some(Commands::Doctor) | Some(Commands::Diagnostic { .. }) => {
             unreachable!("handled before identity load")
         }
         Some(Commands::Ecosysteme { .. }) => {

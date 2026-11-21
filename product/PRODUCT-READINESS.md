@@ -27,7 +27,7 @@ distribué ou d'historique de consommation.**
 | Type d'application | Prêt ? | Justification |
 |---|---|---|
 | Tableau de bord local (état, ressources, identité) | **OUI — construit** | `node.html` + `node-local.js` sur `/identity`, `/daemon`, `/resources`, `/settings` |
-| Gestion du partage (profil, pause, reprise) | **lecture via API, écriture via CLI** | `/settings` lecture seule livrée ; écriture = F1-SEC-02 |
+| Gestion du partage (profil, pause, reprise) | **lecture via API, écriture via CLI** | `/settings` lecture seule livrée ; écriture = F1-SEC-04 |
 | Réseau (pairs appairés, latence) | **PARTIEL** | nœuds appairés seulement ; pas de graphe live |
 | Calcul / tâches | **PARTIEL — écran construit** | `compute.html` : file réelle, exécution locale `echo`/`blake3`, résultat signé ; aucun placement multi-nœuds |
 | Activité / consommation | **OUI pour le flux et le ledger actif — construit** | `activity.html` : événements bornés (F1-EVT-01) + réservations actives + refus ; l'historique de consommation n'est pas enregistré |
@@ -62,10 +62,10 @@ Chaque valeur ci-dessus a une source réelle et un contrat documenté.
 |---|---|---|
 | Overview | aucun blocage majeur — **construit** | — |
 | Network | pas de routage live exposé ; `voisins` non exposé par API | `F1-API-01` (domaine `network`), mesures inter-hôtes |
-| My Node | réservations actives **listées** (`/usage`) ; écriture config sans API | `F1-SEC-02` (écriture) |
+| My Node | réservations actives **listées** (`/usage`) ; écriture config sans API | `F1-SEC-04` (écriture) |
 | Compute | exécution locale et résultat signé **affichés** ; placement multi-nœuds absent ; progression couverte par les événements de cycle de vie | `F1-API-01` (placement), mesures inter-hôtes |
 | Activity | événements et ledger actif **affichés** ; historique de consommation non enregistré ; journal de diagnostic non structuré | `F1-USG` (à ouvrir), `F1-OBS-01`, `F1-MET-01` |
-| Settings | lecture **affichée** ; pas d'API d'écriture, pas de révocation par API | `F1-SEC-02` |
+| Settings | lecture **affichée** ; pas d'API d'écriture, pas de révocation par API | `F1-SEC-04` |
 
 ---
 
@@ -101,7 +101,7 @@ Chaque valeur ci-dessus a une source réelle et un contrat documenté.
 ```
 1. F1-API-01 (lecture)      → FAIT 2026-11-19 (identity, resources, settings, usage)
 2. UI Overview + My Node    → FAIT 2026-11-19 (node.html + node-local.js)
-3. F1-OBS-01                → diagnostic exportable, sans secret (à faire)
+3. F1-OBS-01                → export CLI JSON sans secret (TESTED local, 2026-11-21) ; intégration UI distincte
 4. F1-TASK-01 (fait)        → modèle, file et API de tâches
 5. F1-TASK-02/03 (fait)     → exécuteur local, reprise et résultat signé
 6. UI Compute + Activity    → FAIT 2026-11-19 (compute.html, activity.html)
@@ -135,8 +135,6 @@ une application de calcul distribué. La prochaine étape technique est
 **Mise à jour 2026-11-19** : le prototype de contrôle local est CONSTRUIT.
 `F1-API-01` (lecture des domaines locaux) et `F1-EVT-01` sont livrés et testés ;
 les écrans Console, Compute et Activité existent et consomment les contrats.
-La prochaine étape technique est `F1-OBS-01` (diagnostic exportable), puis
-`F1-SEC-02` (écritures bornées) et le placement multi-nœuds (mesures
-inter-hôtes requises). L'historique de consommation reste un ticket à ouvrir
+Mise à jour 2026-11-21 : `F1-OBS-01` (export JSON CLI sans secret) est TESTED localement ; il n'est pas encore intégré à l'interface web. Prochaine étape : `F1-SEC-04` (écritures bornées), puis le placement multi-nœuds (mesures inter-hôtes requises). L'historique de consommation reste un ticket à ouvrir
 (`F1-USG`) : le ledger n'enregistre pas les baux clos, et aucune UI ne doit
 prétendre le contraire.

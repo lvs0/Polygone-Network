@@ -9,7 +9,9 @@
 > `events` sont LIVRÉS et testés — contrats `API-CONTRACTS.md` §2.4. Les
 > écrans Console (étendu), Compute et Activité sont construits dessus (§9).
 > Restent bloqués : historique de consommation (non enregistré), graphe de
-> routage/débit (mesures inter-hôtes), écritures de config (F1-SEC-02).
+> routage/débit (mesures inter-hôtes), écritures de config (F1-SEC-04). Le
+> diagnostic JSON CLI est TESTED localement depuis le 2026-11-21 ; il n'est
+> pas encore intégré à la PWA.
 >
 > Sources de données disponibles : socket daemon (`status_response`,
 > `refusals_response`, `ledger_response`), gateway (`/api/v1/*` dont
@@ -64,7 +66,7 @@ Opérations disponibles : appairer un appareil (`POST /pair/request` puis
 | Identité | `pseudo`, `node_id`, clés publiques KEM/DSA, rotation, révocations | gateway `GET /api/v1/identity` (lecture du fichier local, champs publics seulement) | réel — **livré 2026-11-19** |
 | Rotation de clé | nouvelle signature, ancienne révoquée | CLI `clef-tourner` | réel (pas d'API d'écriture) |
 | Profil de partage | `tier`, quatre seuils | gateway `GET /api/v1/settings` (lecture seule) | réel — **livré 2026-11-19** |
-| Modifier le profil | `sobre|equilibre|genereux` | CLI `profil` | réel (pas d'API, F1-SEC-02) |
+| Modifier le profil | `sobre|equilibre|genereux` | CLI `profil` | réel (pas d'API, F1-SEC-04) |
 | Pause | intention bornée, bail rendu | CLI `pause`/`reprendre` | réel (pas d'API) |
 | Port de blocs | bail, port 7643 | CLI `node servir/status` | réel |
 | Isolation OS | `memory.max`, `cpu.max` du scope | CLI `doctor` | réel sous Linux avec `--isoler` |
@@ -133,7 +135,7 @@ structuré et les erreurs de services restent à exposer (F1-OBS-01, F1-MET-01).
 | Préférences UI | — | — | **BLOQUÉ** : aucune API de préférences |
 
 La lecture de la configuration est livrée ; **aucune écriture HTTP** n'existe
-pour la configuration (F1-SEC-02). La console affiche les réglages en lecture
+pour la configuration (F1-SEC-04). La console affiche les réglages en lecture
 seule et renvoie vers la CLI pour modifier — c'est explicite à l'écran, pas
 un bouton mort.
 

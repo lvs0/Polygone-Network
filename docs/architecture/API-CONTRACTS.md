@@ -395,7 +395,7 @@ comparaison). Daemon absent → 503 `daemon_absent`, **jamais des zéros**.
   `performance`…), pas la forme PascalCase de l'enum Rust.
 - Fichier présent mais invalide → 500 `config_invalid` : jamais de repli
   silencieux sur des defaults qui masqueraient une config cassée.
-- Aucune écriture via cette route (F1-SEC-02) : les modifications restent à
+- Aucune écriture via cette route (F1-SEC-04) : les modifications restent à
   la CLI `polygone`.
 
 **`GET /api/v1/usage`** — `ledger_response` relayé tel quel (voir §1.2) :
@@ -529,7 +529,7 @@ Les commandes de diagnostic (`doctor`, `verite`, `ecosysteme`) affichent
 | `tasks` (créer, suivre, annuler, résultat) | **partiel** : création, lecture, annulation et résultat signé en local via gateway ; aucun placement multi-nœuds ni historique |
 | `storage` (quotas, réservations, blocs) | partiel ; pas d'API |
 | `usage` (historique, consommation) | **partiel** : réservations actives + refus via `GET /api/v1/usage` (§2.4) ; l'historique de consommation n'est pas enregistré |
-| `settings` (lire/écrire la config via API) | **lecture seule livrée** (`GET /api/v1/settings`, §2.4) ; écriture : CLI (F1-SEC-02) |
+| `settings` (lire/écrire la config via API) | **lecture seule livrée** (`GET /api/v1/settings`, §2.4) ; écriture : CLI (F1-SEC-04) |
 | `events` (flux de changements) | **livré** : flux borné à curseur `GET /api/v1/events` (§2.4, F1-EVT-01) ; pas de SSE/WebSocket |
 | `diagnostics` (supervision agrégée) | **partiel** : rapport local `/api/v1/diagnostics` ; pas de flux, pas de métriques historiques |
 | `device reuse` (rôles par appareil) | **partiel** : proposition CLI fondée sur les mesures du daemon ; aucun rôle activé, aucune API |
@@ -569,13 +569,13 @@ lire/agir sans types internes ».
 
 | Domaine | Prochain pas | Test de contrat | Dépendance |
 |---|---|---|---|
-| `identity` | **FAIT (2026-11-19)** : `GET /api/v1/identity` (§2.4). Prochain pas : écritures (créer/restaurer/révoquer) via API, après F1-SEC-02 | `local_api.rs` : aucun matériel secret publié, node_id conforme ADR-0002, absence → 404 | — |
+| `identity` | **FAIT (2026-11-19)** : `GET /api/v1/identity` (§2.4). Prochain pas : écritures (créer/restaurer/révoquer) via API, après F1-SEC-04 | `local_api.rs` : aucun matériel secret publié, node_id conforme ADR-0002, absence → 404 | — |
 | `nodes` | **FAIT (2026-11-20, volet local)** : `GET /api/v1/nodes` + `POST /api/v1/nodes/{id}/revoke` (§2.5). Prochain pas : révocation distribuée (CRL) — décision protocole | `routes.rs` : 7 tests dont heartbeat bloqué après révocation, persistance rechargée, champs publics seulement | décision protocole (révocation distribuée, §6 P0 restant) |
 | `resources` | **FAIT (2026-11-19)** : `GET /api/v1/resources` + `GET /api/v1/daemon` (§2.4). Prochain pas : capacités par processus (non mesurées aujourd'hui) | `local_api.rs` : parité champ par champ avec un vrai daemon (omissions comprises), absence → 503 jamais des zéros | socket local (§1) — acquis |
 | `network` | Graphe de routage du relais + débit par pair exposés | valeurs issues de mesures réelles, `null` si non mesuré | mesures RTT/débit inter-hôtes (mission en cours, Cue sandbox) |
 | `tasks` | Ordonnanceur multi-nœuds (placement) | placement fondé sur RTT/débit mesurés ; reçu signé vérifié par le demandeur | mesures inter-hôtes + F1-TASK-01..03 (faits) |
 | `usage` | **FAIT (2026-11-19)** : `GET /api/v1/usage` = instantané du ledger (capacité `ledger` additive, §1). Prochain pas : historique borné de consommation (ticket F1-USG à ouvrir — le ledger n'enregistre pas les baux clos) | `local_api.rs` + `client.rs` : parité socket, allocation/release reflétées, daemon ancien → 501 pas un ledger vide | resources exposé — acquis |
-| `settings` | **FAIT (2026-11-19)** : `GET /api/v1/settings` lecture seule (§2.4). Prochain pas : écriture bornée (F1-SEC-02) | `local_api.rs` : defaults produit si absent, config invalide → 500 jamais masquée, vocabulaire tier du fil | — |
+| `settings` | **FAIT (2026-11-19)** : `GET /api/v1/settings` lecture seule (§2.4). Prochain pas : écriture bornée (F1-SEC-04) | `local_api.rs` : defaults produit si absent, config invalide → 500 jamais masquée, vocabulaire tier du fil | — |
 | `events` | **FAIT (2026-11-19)** : F1-EVT-01, flux borné à curseur `GET /api/v1/events` (§2.4), 14 kinds réels (`node_revoked` ajouté le 2026-11-20). Prochain pas : kinds erreur détaillés quand les services publieront leurs erreurs | `events.rs` + `local_api.rs` : ordre monotone, gap à l'éviction, rejeu curseur, plafond de page, paramètres invalides → 400 | F1-API-01 — acquis |
 
 **Sources revérifiées le 2026-11-19 sur `8307094`** : table de routage
@@ -597,5 +597,5 @@ local de `nodes` est LIVRÉ (§2.5 : liste publique + révocation locale,
 événement `node_revoked`, 7 tests). Restent ouverts : révocation distribuée
 (`nodes`, décision protocole), graphe de routage + débit (`network`, dépend
 des mesures inter-hôtes), placement multi-nœuds (`tasks`), écritures
-d'identité et de réglages (F1-SEC-02), historique de consommation (F1-USG à
+d'identité et de réglages (F1-SEC-04), historique de consommation (F1-USG à
 ouvrir).

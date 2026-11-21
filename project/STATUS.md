@@ -4,9 +4,9 @@
 > (journal des vérifications) : il dit **où en est la mission, quelle est la
 > prochaine action, et comment la prouver.**
 > Règle : aucune ligne `FAIT` sans commande et sortie associées.
-> Dernière mise à jour : 2026-11-20 (fusions PR #7 calcul distant + PR #8 nodes,
-> gates rejoués sur l'arbre fusionné : 711 tests, fmt/clippy/check-docs verts ;
-> PR #3 obsolète fermée — voir §15)
+> Dernière mise à jour : 2026-11-21 (F1-OBS-01 ajouté et testé localement ;
+> base publiée : 711 tests, fmt/clippy/check-docs verts ; PR #3 obsolète
+> fermée — voir §15 ; delta local non publié documenté au §16)
 
 ## 1. Où travailler
 
@@ -294,7 +294,7 @@ déduit des docs produit (`PRODUCT-FOUNDATION`, `PRODUCT-READINESS`,
 
 **Reste ouvert (honnête)** : `nodes` révocation par API, `network`
 routage/débit (mesures inter-hôtes, Cue hors ligne), `tasks` placement
-multi-nœuds, écritures identité/réglages (F1-SEC-02), historique de
+multi-nœuds, écritures identité/réglages (F1-SEC-04), historique de
 consommation (F1-USG à ouvrir — le ledger n'enregistre pas les baux clos),
 livraison push d'événements. LAN/NAT et quorum L2 : physiques / second
 opérateur, hors autonomie.
@@ -302,7 +302,7 @@ opérateur, hors autonomie.
 **Prochaine action** : PR #6 **FUSIONNÉE** le 2026-11-19 (`main` = `1956f36`,
 CI verte run 44582207237 : ubuntu ✓ macos ✓ smoke ✓, canari Windows échec
 attendu). Prototype livré et publié. Suite : F1-OBS-01 (diagnostic exportable
-sans secret), puis F1-SEC-02 (écritures bornées) ; mesures inter-hôtes dès Cue
+sans secret), puis F1-SEC-04 (écritures bornées) ; mesures inter-hôtes dès Cue
 réveillé (RTT/débit → placement et planificateur de coût).
 
 ## 14. Domaine nodes local — 2026-11-20 (mandat « finis Polygone »)
@@ -336,8 +336,33 @@ LAN/NAT, quorum L2, TEE, Babel : physiques / décision humaine, hors autonomie.
 | Mesure | **107 fichiers Rust, 46 642 lignes, 711 tests** ; gateway 15 fichiers / 6 260 lignes / 97 tests | `scripts/check-docs.mjs --tests 711` |
 | PR #3 | **fermée (obsolète)** — basée sur `23d27ac` (septembre), CONFLICTING ; son objet fmt/clippy est déjà vert sur `main` | commentaire + `gh pr close 3` |
 
-**Prochaine action** : plus aucun PR ouvert. Suite fonctionnelle non bloquante —
-F1-OBS-01 (diagnostic exportable sans secret), écritures bornées identité/réglages
-(F1-SEC-02), câblage F1-NET-02/F1-SVC-01..03. Bloqués par la physique ou une
+**Prochaine action** : plus aucun PR ouvert. F1-OBS-01 a depuis été TESTED
+localement (§16). Suite fonctionnelle non bloquante : F1-SEC-04 (écritures
+bornées identité/réglages), puis F1-NET-02/F1-SVC-01..03. Bloqués par la physique ou une
 décision humaine : mesures RTT/débit inter-hôtes (Cue hors ligne), LAN/NAT,
 quorum L2, TEE L3, Babel.
+
+
+## 16. Diagnostic CLI exportable — 2026-11-21 (travail local non publié)
+
+Le WIP de diagnostic présent dans l'arbre local a été consolidé dans
+crates/client/src/diagnostic/ ; la modification CLI préexistante dans
+crates/client/src/main.rs a été conservée. L'ancien fichier monolithique
+diagnostic.rs a été découpé en modules de moins de 500 lignes.
+
+| Élément | État | Preuve |
+|---|---|---|
+| polygone diagnostic | TESTED local — rapport lisible, sans valeurs de configuration ni clé privée | crates/client/src/diagnostic/ |
+| --export <chemin> / --export - | JSON versionné polygone.diagnostic/1 ; export atomique, permission Unix 0600 | tests de diagnostic, dont le remplacement d'un fichier existant |
+| Rédaction | Bearer, préfixes de jetons courants, JWT, PEM, champs sensibles camelCase, chemins HOME et motifs d'arrêt | tests de rédaction, identité publique et node-state |
+| Mesures absentes | null / non mesuré plutôt que zéro fictif ; refus séparés d'un ledger non pris en charge | tests refus sans ledger et compteurs optionnels |
+| Modules | tous les fichiers du module diagnostic sous 500 lignes | wc -l crates/client/src/diagnostic/*.rs |
+| Gates locaux | 16 tests ciblés, tests workspace, Clippy strict, rustfmt et git diff --check réussis ; smoke CLI isolé (JSON, daemon absent, HOME non divulgué, mode 0600) | commandes Cargo de la session |
+
+Limites : l'export CLI est local et n'est pas encore présenté dans la PWA.
+La détection de secrets est une défense en profondeur par motifs connus, pas
+une preuve universelle qu'une chaîne arbitraire ne contient aucun secret.
+Aucun push ni release n'a été fait pour ce travail.
+
+Prochaine tâche : F1-SEC-04 (écritures bornées identité/réglages). F1-SEC-02
+reste réservé à la politique TOFU/strict déjà livrée et testée.
