@@ -3,6 +3,63 @@
 > Mis à jour par l'orchestrateur après chaque bloc de travail.
 > Ne jamais écrire ici une valeur non vérifiée.
 
+## Boucle de job fermée — worker local — 2026-11-22
+
+| Champ | Valeur vérifiée |
+|---|---|
+| Branche | `mission/portal-v1` (= `main`, `4366672`) |
+| Constat | les routes `/api/v1/jobs` enregistraient bail et transitions, mais **aucun processus ne prenait le bail** : un job restait `queued` indéfiniment |
+| Livré | `crates/gateway/src/worker.rs` : worker local qui loue, acquitte, démarre, exécute (`echo`, `blake3`), enregistre la sortie et termine ou fait échouer avec un motif nommé |
+| Livré | `crates/gateway/src/jobs.rs` : `TaskOutput` persisté dans l'instantané `0600` existant (`outputs`, compatible avec les fichiers antérieurs via `serde(default)`) |
+| Livré | `GET /api/v1/jobs/{id}/results` ; worker actif par défaut (`POLYGONE_GATEWAY_WORKER=0` le désactive) |
+| Tests | `cargo test -p polygone-gateway -j 2` : **115 tests, 0 échec** (lib 86, main 3, jobs_api 4, jobs_worker 2, local_api 14, remote_compute 1, serve 5) |
+| Portes | `cargo fmt --all` RC=0 ; `clippy -p polygone-gateway --all-targets -D warnings` RC=0 |
+| Preuve réelle | `./scripts/jobs-smoke.sh 8123` RC=0 : pool créé, job de 3 tâches `blake3`, état final `succeeded`, 3 sorties relues par l'API — `docs/proofs/P2-WORKER-LOCAL-2026-11-22.txt` |
+| Non démontré | un seul worker local, une tâche à la fois ; pas de transport d'artefact ni de sélection par capacité ; **aucune exécution sur un second hôte** |
+
+## Phase 1 — plan de contrôle Compute — 2026-11-21 (CORVUS)
+
+| Champ | Valeur vérifiée |
+|---|---|
+| Branche | `mission/portal-v1` (= `main`, `4366672`) |
+| Livré | `crates/core/src/job.rs` : `Pool`, `PoolId`, `JobSpec`, `JobId`, `JobState`, `TaskLease`, `AttemptRecord`, `RetryPolicy`, `OutputContract` — machine à états du reset §4.2, retry borné, contrat de sortie fail-closed |
+| Livré | `crates/gateway/src/jobs.rs` + routes `/api/v1/pools` et `/api/v1/jobs` (soumission, bail, ack, start, complete, fail, cancel), persistance atomique `0600` dans `~/.polygone/jobs.json` |
+| Tests | `cargo test -p polygone-core -p polygone-gateway` : **core 96**, gateway **86 lib + 3 main + 4 jobs_api + 14 local_api + 1 remote_compute + 5 serve**, 0 échec |
+| Portes | `cargo fmt --all` OK ; `clippy -p polygone-core -p polygone-gateway --all-targets -D warnings` OK |
+| Contrat | `docs/architecture/API-CONTRACTS.md` §2.7 |
+| Non fait | worker daemon, transport d'artefacts, sélection par capacité, sortie de tâche ; gateway loopback seulement |
+| Deux hôtes | **plan de contrôle démontré** le 2026-11-21 : pool privé et job de 2 tâches créés sur Hope, bail/ack/start/complete exercés depuis `cue-sandbox` (Tailscale + tunnel SSH inverse), job `succeeded`, deux tentatives du worker `cue-sandbox` ; preuve `docs/proofs/P1-DEUX-HOTES-2026-11-21.md` |
+| Non démontré | exécution réelle d'une charge sur le second hôte, transport de sortie/manifeste/checksum, worker daemon, sélection par capacité — **porte A non franchie** |
+
+## Reset produit — Phase 0 terminée — 2026-11-21 (CORVUS)
+
+| Champ | Valeur vérifiée |
+|---|---|
+| Branche | `mission/portal-v1` (= `main`, `4366672`) |
+| Direction | `docs/POLYGONE_PRODUCT_RESET.md` — le produit est Compute : un pool privé, deux machines, un job batch, un résultat |
+| Lignée | `docs/adr/0002-canonical-lineage.md` — base `Polygone-real` (`f3d09c0`), arbre de travail `~/Polygone-canonical` (+147 commits) ; `~/Projets/Polygone` = snapshot public historique |
+| Inventaire | `docs/BASELINE-2026-11-21.md` — travaillé / partiel / cassé / dupliqué / spéculatif / manquant, avec chemins et preuves |
+| Supersession | `VISION.md` et `ROADMAP.md` portent un bandeau ; `docs/FOUNDER_VISION.md` reclassé `daté` dans `docs/INDEX.md` ; aucun document supprimé |
+| Non rejoué | suites complètes, deux hôtes, audits de dépendances (voir la baseline §4) |
+
+Les sections suivantes restent des instantanés de leurs sessions. La « prochaine
+action » qu'elles annoncent (`BLOCKS.9`) est historique : la prochaine étape est la
+Phase 1 du reset.
+
+## Polygone Portal — 2026-11-21 (mission/portal-v1)
+
+| Champ | Valeur vérifiée |
+|---|---|
+| Branche | `mission/portal-v1`, créée depuis `main` (`4366672`), arbre initial propre, 147 commits d'avance sur `origin/main` |
+| Portal | `web/portal.html` + `web/portal/{portal.css,api.js,i18n.js,views.js,app.js}` : quatre espaces (Accueil, Favoris, Services, Paramètres), trois outils (Réseau, Activité, Compute), routes réelles, FR/EN, thèmes, PWA |
+| API | `POST /api/v1/settings` borné : palier + quatre plafonds ensemble, `0..=100`, origine locale exigée, écriture atomique `0600`, sauvegarde `daemon.toml.bak`, événement `settings_updated` |
+| Site | `web/index.html` réécrit (états honnêtes, AGPL, Linux x86_64), `web/landing.html` redirige vers `index.html`, `web/offline.html` nomme l'absence de gateway |
+| PWA | manifeste `start_url=./portal.html#/home`, service worker `polygone-v5`, API jamais mise en cache, page hors-ligne |
+| Tests gateway | **104 passés / 0 échec** (5 suites), dont 7 nouveaux : 3 dans `local.rs`, 4 dans `routes.rs` |
+| Gates exécutés | `cargo fmt --all -- --check` RC=0 ; `cargo clippy -p polygone-gateway --all-targets -- -D warnings` RC=0 ; `node --check` sur les six modules JS RC=0 ; manifeste JSON valide |
+| Limites | suite workspace complète non terminée (compilation des dépendances de test > 10 min) ; aucun second hôte ; pause/reprise non exposées par la gateway ; envoi Messages et upload Drive absents du Portal |
+| Documents | `docs/PORTAL.md` (guide utilisateur), `docs/architecture/API-CONTRACTS.md` §2.6, `ARCHITECTURE.md` re-mesuré, `README.md` réécrit |
+
 ## Domaine nodes — liste + révocation locale — 2026-11-20 (CORVUS)
 
 | Champ | Valeur vérifiée |

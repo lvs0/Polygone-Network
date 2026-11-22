@@ -7,6 +7,7 @@ pub mod envelope;
 pub mod error;
 pub mod evidence;
 pub mod identity;
+pub mod job;
 pub mod receipt;
 pub mod reuse;
 pub mod sign;
@@ -20,6 +21,10 @@ pub use evidence::{
     EvidenceSubject, EvidenceV1, Provenance, EVIDENCE_SCHEMA_V1,
 };
 pub use identity::{NodeId, SessionId};
+pub use job::{
+    AttemptOutcome, AttemptRecord, JobError, JobId, JobRecord, JobSpec, JobState, LeaseTerms,
+    OutputContract, Pool, PoolId, RetryPolicy, TaskLease,
+};
 pub use reuse::{suggest_roles, DeviceCapabilities, DeviceRole, RoleSuggestion};
 pub use sign::{
     KeyPair, PublicKey, SecretKey, Signature, Signer, Verifier, PUBLIC_KEY_SIZE, SECRET_KEY_SIZE,

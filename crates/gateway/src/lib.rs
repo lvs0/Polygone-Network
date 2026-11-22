@@ -32,12 +32,14 @@ mod compute;
 pub mod diagnostics;
 pub mod events;
 pub mod http;
+pub mod jobs;
 pub mod local;
 pub mod relay;
 pub mod routes;
 pub mod static_files;
 pub mod status;
 pub mod tasks;
+pub mod worker;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -118,6 +120,8 @@ pub struct Gateway {
     /// Tâches créées via l'API produit. Un fichier de tâches configure un
     /// exécuteur local ; sans fichier, le magasin reste inerte.
     pub tasks: tasks::TaskStore,
+    /// Pools privés et jobs batch : le plan de contrôle produit du reset.
+    pub jobs: jobs::JobStore,
     /// Instant de démarrage, en secondes Unix : sert à un uptime mesuré.
     pub started_at: u64,
     /// Chemins des données locales (identité, configuration, socket daemon),
@@ -147,6 +151,17 @@ impl Gateway {
         site_dir: PathBuf,
         nodes_file: Option<PathBuf>,
         tasks_file: Option<PathBuf>,
+    ) -> Self {
+        Self::with_state_files_and_jobs(site_dir, nodes_file, tasks_file, None)
+    }
+
+    /// Comme [`Gateway::with_state_files`], avec un fichier de pools/jobs.
+    /// Séparé pour que les tests restent hermétiques : `None` = mémoire seule.
+    pub fn with_state_files_and_jobs(
+        site_dir: PathBuf,
+        nodes_file: Option<PathBuf>,
+        tasks_file: Option<PathBuf>,
+        jobs_file: Option<PathBuf>,
     ) -> Self {
         let nodes = nodes_file
             .as_deref()
@@ -202,6 +217,7 @@ impl Gateway {
                 }
                 None => tasks::TaskStore::new(None).with_events(events.clone()),
             },
+            jobs: jobs::JobStore::new(jobs_file).with_events(events.clone()),
             persist_lock: Arc::new(tokio::sync::Mutex::new(())),
             started_at: now_secs(),
             local: local::LocalPaths::default(),
@@ -307,7 +323,12 @@ impl Gateway {
                 "Gateway HTTP sans TLS/authentification mutuelle : écoute publique refusée ({address}); utilisez une adresse loopback"
             );
         }
-        let gateway = Self::with_state_files(site_dir, nodes_file, tasks_file);
+        let jobs_file = default_jobs_path();
+        match &jobs_file {
+            Some(path) => info!("⬡ gateway : pools/jobs persistés dans {}", path.display()),
+            None => log::warn!("⬡ gateway : aucun HOME — pools/jobs en mémoire seulement"),
+        }
+        let gateway = Self::with_state_files_and_jobs(site_dir, nodes_file, tasks_file, jobs_file);
         let recovered = gateway.tasks.recover(now_secs()).await;
         if recovered > 0 {
             info!("⬡ gateway : {recovered} tâche(s) reprise(s) après arrêt");
@@ -316,6 +337,21 @@ impl Gateway {
             "gateway_up",
             serde_json::json!({ "version": env!("CARGO_PKG_VERSION"), "address": address.to_string() }),
         );
+        // Sans worker, un job soumis restait `queued` pour toujours. Il est
+        // actif par défaut sur une installation locale ; `POLYGONE_GATEWAY_WORKER=0`
+        // le désactive quand seuls d'autres hôtes doivent exécuter.
+        if std::env::var("POLYGONE_GATEWAY_WORKER")
+            .map(|value| value != "0")
+            .unwrap_or(true)
+        {
+            let identity = std::env::var("POLYGONE_GATEWAY_WORKER_ID")
+                .unwrap_or_else(|_| "gateway-local".to_string());
+            info!("⬡ gateway : worker local « {identity} » actif");
+            let worker = worker::LocalWorker::new(gateway.jobs.clone(), identity);
+            tokio::spawn(async move {
+                worker.run(std::time::Duration::from_millis(250)).await;
+            });
+        }
         // Sonde périodique du daemon local (F1-EVT-01) : émet `resources`
         // quand le `seq` publié change, et `daemon_up`/`daemon_absent` sur
         // transition de joignabilité. Aucune valeur simulée : sans daemon,
@@ -495,6 +531,7 @@ async fn read_request(
 
     let mut content_length = None;
     let mut host_count = 0usize;
+    let mut headers: Vec<(String, String)> = Vec::new();
     for line in lines {
         if line.is_empty() || line.starts_with([' ', '\t']) {
             return Err(RequestReadError::Malformed);
@@ -510,6 +547,7 @@ async fn read_request(
         {
             return Err(RequestReadError::Malformed);
         }
+        headers.push((name.to_string(), value.trim().to_string()));
         if name.eq_ignore_ascii_case("host") {
             host_count += 1;
             if value.trim().is_empty() {
@@ -562,6 +600,7 @@ async fn read_request(
         method: method.to_string(),
         path,
         query,
+        headers,
         body,
     }))
 }
@@ -587,6 +626,15 @@ pub fn default_tasks_path() -> Option<PathBuf> {
         return Some(PathBuf::from(explicit));
     }
     std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".polygone").join("tasks.json"))
+}
+
+/// Chemin par défaut du fichier de pools/jobs : `$POLYGONE_GATEWAY_JOBS` puis
+/// `$HOME/.polygone/jobs.json`. Sans HOME, aucune persistance implicite.
+pub fn default_jobs_path() -> Option<PathBuf> {
+    if let Some(explicit) = std::env::var_os("POLYGONE_GATEWAY_JOBS") {
+        return Some(PathBuf::from(explicit));
+    }
+    std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".polygone").join("jobs.json"))
 }
 
 /// Secondes Unix courantes.

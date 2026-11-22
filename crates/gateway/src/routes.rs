@@ -8,6 +8,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::http::{HttpRequest, HttpResponse};
+use crate::jobs::{
+    AddMemberRequest, CreateJobRequest, CreatePoolRequest, FailRequest, JobStoreError,
+    LeaseRequest, TaskRequest, WorkerRequest,
+};
 use crate::static_files;
 use crate::tasks::{CreateTaskRequest, DEFAULT_TASK_LIST_LIMIT, MAX_TASK_LIST_LIMIT, StoreError};
 use crate::{
@@ -147,6 +151,7 @@ impl Gateway {
             ("GET", "/api/v1/daemon") => self.daemon_hello().await,
             ("GET", "/api/v1/resources") => self.resources().await,
             ("GET", "/api/v1/settings") => self.settings(),
+            ("POST", "/api/v1/settings") => self.update_settings(&request),
             ("GET", "/api/v1/usage") => self.usage().await,
             ("GET", "/api/v1/events") => self.events_page(&request.query),
             // Domaine nodes (F1-API-01) : liste des ancres appairées (données
@@ -160,6 +165,37 @@ impl Gateway {
             ("POST", path) if path.starts_with("/api/v1/nodes/") && path.ends_with("/revoke") => {
                 self.revoke_node(path).await
             }
+            // Plan de contrôle Compute : pools privés, jobs batch, baux de tâche.
+            ("POST", "/api/v1/pools") => self.create_pool(&request.body).await,
+            ("GET", "/api/v1/pools") => self.list_pools().await,
+            ("POST", path) if path.starts_with("/api/v1/pools/") && path.ends_with("/members") => {
+                self.add_pool_member(path, &request.body).await
+            }
+            ("GET", path) if path.starts_with("/api/v1/pools/") => self.get_pool(path).await,
+            ("POST", "/api/v1/jobs") => self.create_job(&request.body).await,
+            ("GET", "/api/v1/jobs") => self.list_jobs(&request.query).await,
+            ("POST", path) if path.starts_with("/api/v1/jobs/") && path.ends_with("/cancel") => {
+                self.cancel_job(path).await
+            }
+            ("POST", path) if path.starts_with("/api/v1/jobs/") && path.ends_with("/lease") => {
+                self.lease_job(path, &request.body).await
+            }
+            ("POST", path) if path.starts_with("/api/v1/jobs/") && path.ends_with("/ack") => {
+                self.acknowledge_job(path, &request.body).await
+            }
+            ("POST", path) if path.starts_with("/api/v1/jobs/") && path.ends_with("/start") => {
+                self.start_job(path).await
+            }
+            ("POST", path) if path.starts_with("/api/v1/jobs/") && path.ends_with("/complete") => {
+                self.complete_job_task(path, &request.body).await
+            }
+            ("POST", path) if path.starts_with("/api/v1/jobs/") && path.ends_with("/fail") => {
+                self.fail_job_task(path, &request.body).await
+            }
+            ("GET", path) if path.starts_with("/api/v1/jobs/") && path.ends_with("/results") => {
+                self.job_outputs(path).await
+            }
+            ("GET", path) if path.starts_with("/api/v1/jobs/") => self.get_job(path).await,
             ("POST", "/api/v1/tasks") => self.create_task(&request.body).await,
             ("GET", "/api/v1/tasks") => self.list_tasks(&request.query).await,
             ("POST", path) if path.starts_with("/api/v1/tasks/") && path.ends_with("/cancel") => {
@@ -622,7 +658,9 @@ impl Gateway {
                 }),
             ),
             Err(crate::local::LocalError::Unreadable(detail))
-            | Err(crate::local::LocalError::ConfigInvalid(detail)) => HttpResponse::json(
+            | Err(crate::local::LocalError::ConfigInvalid(detail))
+            | Err(crate::local::LocalError::InvalidPatch(detail))
+            | Err(crate::local::LocalError::WriteFailed(detail)) => HttpResponse::json(
                 500,
                 &json!({ "error": "identity_unreadable", "detail": detail }),
             ),
@@ -662,9 +700,76 @@ impl Gateway {
                 500,
                 &json!({ "error": "config_unreadable", "detail": detail }),
             ),
+            Err(crate::local::LocalError::InvalidPatch(detail)) => {
+                HttpResponse::json(500, &json!({ "error": "config_invalid", "detail": detail }))
+            }
+            Err(crate::local::LocalError::WriteFailed(detail)) => HttpResponse::json(
+                500,
+                &json!({ "error": "config_unreadable", "detail": detail }),
+            ),
             Err(crate::local::LocalError::Absent) => HttpResponse::json(
                 500,
                 &json!({ "error": "config_unreadable", "detail": "fichier absent après lecture" }),
+            ),
+        }
+    }
+
+    /// `POST /api/v1/settings` — écriture bornée du palier et des plafonds.
+    ///
+    /// Deux garde-fous indépendants :
+    /// - le corps est validé et écrit atomiquement par
+    ///   [`crate::local::write_settings`] (champs inconnus refusés, bornes
+    ///   `0..=100`, sauvegarde `daemon.toml.bak`) ;
+    /// - une requête portant un `Origin` différent de l'hôte local est refusée.
+    ///   Sans ce contrôle, une page web quelconque ouverte dans le navigateur
+    ///   pourrait modifier les limites d'une gateway en loopback (CSRF).
+    ///
+    /// Les secrets d'identité ne sont pas modifiables ici : cette route ne
+    /// touche que `daemon.toml`.
+    fn update_settings(&self, request: &HttpRequest) -> HttpResponse {
+        if !same_origin(request) {
+            return HttpResponse::json(
+                403,
+                &json!({
+                    "error": "cross_origin_refused",
+                    "hint": "cette écriture n'accepte que l'origine locale"
+                }),
+            );
+        }
+        match crate::local::write_settings(&self.local.config_file, &request.body) {
+            Ok(value) => {
+                self.events.emit(
+                    "settings_updated",
+                    json!({
+                        "tier": value["config"]["tier"],
+                        "path": value["path"],
+                    }),
+                );
+                HttpResponse::json(200, &value)
+            }
+            Err(crate::local::LocalError::InvalidPatch(detail)) => HttpResponse::json(
+                400,
+                &json!({ "error": "invalid_settings", "detail": detail }),
+            ),
+            Err(crate::local::LocalError::ConfigInvalid(detail)) => HttpResponse::json(
+                409,
+                &json!({
+                    "error": "config_invalid",
+                    "detail": detail,
+                    "hint": "corriger daemon.toml avant de le modifier"
+                }),
+            ),
+            Err(crate::local::LocalError::WriteFailed(detail)) => HttpResponse::json(
+                500,
+                &json!({ "error": "settings_write_failed", "detail": detail }),
+            ),
+            Err(crate::local::LocalError::Unreadable(detail)) => HttpResponse::json(
+                500,
+                &json!({ "error": "config_unreadable", "detail": detail }),
+            ),
+            Err(crate::local::LocalError::Absent) => HttpResponse::json(
+                500,
+                &json!({ "error": "config_unreadable", "detail": "fichier absent après écriture" }),
             ),
         }
     }
@@ -784,6 +889,255 @@ impl Gateway {
             Err(error) => task_error(error),
         }
     }
+
+    async fn create_pool(&self, body: &[u8]) -> HttpResponse {
+        let request: CreatePoolRequest = match serde_json::from_slice(body) {
+            Ok(value) => value,
+            Err(error) => {
+                return job_error(JobStoreError::Invalid(format!(
+                    "corps de pool invalide : {error}"
+                )));
+            }
+        };
+        match self.jobs.create_pool(request, now_secs()).await {
+            Ok(pool) => HttpResponse::json(201, &json!({ "pool": pool })),
+            Err(error) => job_error(error),
+        }
+    }
+
+    async fn list_pools(&self) -> HttpResponse {
+        HttpResponse::json(200, &json!({ "pools": self.jobs.list_pools().await }))
+    }
+
+    async fn get_pool(&self, path: &str) -> HttpResponse {
+        let id = path.trim_start_matches("/api/v1/pools/");
+        if id.is_empty() || id.contains('/') {
+            return job_error(JobStoreError::NotFound("pool".into()));
+        }
+        match self.jobs.get_pool(id).await {
+            Ok(pool) => HttpResponse::json(200, &json!({ "pool": pool })),
+            Err(error) => job_error(error),
+        }
+    }
+
+    async fn add_pool_member(&self, path: &str, body: &[u8]) -> HttpResponse {
+        let rest = path.trim_start_matches("/api/v1/pools/");
+        let Some(pool_id) = rest.strip_suffix("/members") else {
+            return job_error(JobStoreError::NotFound("pool".into()));
+        };
+        if pool_id.is_empty() || pool_id.contains('/') {
+            return job_error(JobStoreError::NotFound("pool".into()));
+        }
+        let request: AddMemberRequest = match serde_json::from_slice(body) {
+            Ok(value) => value,
+            Err(error) => {
+                return job_error(JobStoreError::Invalid(format!(
+                    "corps de membre invalide : {error}"
+                )));
+            }
+        };
+        match self.jobs.add_member(pool_id, request).await {
+            Ok(pool) => HttpResponse::json(200, &json!({ "pool": pool })),
+            Err(error) => job_error(error),
+        }
+    }
+
+    async fn create_job(&self, body: &[u8]) -> HttpResponse {
+        let request: CreateJobRequest = match serde_json::from_slice(body) {
+            Ok(value) => value,
+            Err(error) => {
+                return job_error(JobStoreError::Invalid(format!(
+                    "corps de job invalide : {error}"
+                )));
+            }
+        };
+        match self.jobs.create_job(request, now_secs()).await {
+            Ok(job) => HttpResponse::json(201, &json!({ "job": job })),
+            Err(error) => job_error(error),
+        }
+    }
+
+    async fn list_jobs(&self, query: &str) -> HttpResponse {
+        let mut limit = DEFAULT_TASK_LIST_LIMIT;
+        let mut offset = 0usize;
+        for pair in query.split('&').filter(|part| !part.is_empty()) {
+            let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+            match key {
+                "limit" => match value.parse::<usize>() {
+                    Ok(parsed) if parsed > 0 && parsed <= MAX_TASK_LIST_LIMIT => limit = parsed,
+                    _ => return job_error(JobStoreError::Invalid("limit hors bornes".into())),
+                },
+                "offset" => match value.parse::<usize>() {
+                    Ok(parsed) => offset = parsed,
+                    _ => return job_error(JobStoreError::Invalid("offset invalide".into())),
+                },
+                _ => {
+                    return job_error(JobStoreError::Invalid(format!("paramètre inconnu : {key}")));
+                }
+            }
+        }
+        HttpResponse::json(
+            200,
+            &json!({ "jobs": self.jobs.list_jobs(limit, offset).await }),
+        )
+    }
+
+    async fn get_job(&self, path: &str) -> HttpResponse {
+        let id = path.trim_start_matches("/api/v1/jobs/");
+        if id.is_empty() || id.contains('/') {
+            return job_error(JobStoreError::NotFound("job".into()));
+        }
+        match self.jobs.get_job(id, now_secs()).await {
+            Ok(job) => HttpResponse::json(200, &json!({ "job": job })),
+            Err(error) => job_error(error),
+        }
+    }
+
+    async fn cancel_job(&self, path: &str) -> HttpResponse {
+        let Some(id) = job_id_with_suffix(path, "/cancel") else {
+            return job_error(JobStoreError::NotFound("job".into()));
+        };
+        match self.jobs.cancel_job(&id, now_secs()).await {
+            Ok(job) => HttpResponse::json(200, &json!({ "job": job })),
+            Err(error) => job_error(error),
+        }
+    }
+
+    /// Sorties réellement produites pour un job. Un job sans sortie connue
+    /// rend une liste vide, jamais des valeurs inventées.
+    async fn job_outputs(&self, path: &str) -> HttpResponse {
+        let Some(id) = job_id_with_suffix(path, "/results") else {
+            return job_error(JobStoreError::NotFound("job".into()));
+        };
+        match self.jobs.outputs(&id).await {
+            Ok(results) => HttpResponse::json(200, &json!({ "job_id": id, "results": results })),
+            Err(error) => job_error(error),
+        }
+    }
+
+    async fn lease_job(&self, path: &str, body: &[u8]) -> HttpResponse {
+        let Some(id) = job_id_with_suffix(path, "/lease") else {
+            return job_error(JobStoreError::NotFound("job".into()));
+        };
+        let request: LeaseRequest = match serde_json::from_slice(body) {
+            Ok(value) => value,
+            Err(error) => {
+                return job_error(JobStoreError::Invalid(format!(
+                    "corps de bail invalide : {error}"
+                )));
+            }
+        };
+        match self.jobs.lease(&id, request, now_secs()).await {
+            Ok(job) => HttpResponse::json(200, &json!({ "job": job })),
+            Err(error) => job_error(error),
+        }
+    }
+
+    async fn acknowledge_job(&self, path: &str, body: &[u8]) -> HttpResponse {
+        let Some(id) = job_id_with_suffix(path, "/ack") else {
+            return job_error(JobStoreError::NotFound("job".into()));
+        };
+        let request: WorkerRequest = match serde_json::from_slice(body) {
+            Ok(value) => value,
+            Err(error) => {
+                return job_error(JobStoreError::Invalid(format!(
+                    "corps d'acquittement invalide : {error}"
+                )));
+            }
+        };
+        match self.jobs.acknowledge(&id, request, now_secs()).await {
+            Ok(job) => HttpResponse::json(200, &json!({ "job": job })),
+            Err(error) => job_error(error),
+        }
+    }
+
+    async fn start_job(&self, path: &str) -> HttpResponse {
+        let Some(id) = job_id_with_suffix(path, "/start") else {
+            return job_error(JobStoreError::NotFound("job".into()));
+        };
+        match self.jobs.start_job(&id, now_secs()).await {
+            Ok(job) => HttpResponse::json(200, &json!({ "job": job })),
+            Err(error) => job_error(error),
+        }
+    }
+
+    async fn complete_job_task(&self, path: &str, body: &[u8]) -> HttpResponse {
+        let Some(id) = job_id_with_suffix(path, "/complete") else {
+            return job_error(JobStoreError::NotFound("job".into()));
+        };
+        let request: TaskRequest = match serde_json::from_slice(body) {
+            Ok(value) => value,
+            Err(error) => {
+                return job_error(JobStoreError::Invalid(format!(
+                    "corps de résultat invalide : {error}"
+                )));
+            }
+        };
+        match self.jobs.complete_task(&id, request, now_secs()).await {
+            Ok(job) => HttpResponse::json(200, &json!({ "job": job })),
+            Err(error) => job_error(error),
+        }
+    }
+
+    async fn fail_job_task(&self, path: &str, body: &[u8]) -> HttpResponse {
+        let Some(id) = job_id_with_suffix(path, "/fail") else {
+            return job_error(JobStoreError::NotFound("job".into()));
+        };
+        let request: FailRequest = match serde_json::from_slice(body) {
+            Ok(value) => value,
+            Err(error) => {
+                return job_error(JobStoreError::Invalid(format!(
+                    "corps d'échec invalide : {error}"
+                )));
+            }
+        };
+        match self.jobs.fail_task(&id, request, now_secs()).await {
+            Ok(job) => HttpResponse::json(200, &json!({ "job": job })),
+            Err(error) => job_error(error),
+        }
+    }
+}
+
+/// Extrait l'identifiant d'un job d'un chemin terminé par `suffix`. Refuse un
+/// identifiant vide ou un chemin supplémentaire.
+fn job_id_with_suffix(path: &str, suffix: &str) -> Option<String> {
+    let rest = path.strip_prefix("/api/v1/jobs/")?;
+    let id = rest.strip_suffix(suffix)?;
+    if id.is_empty() || id.contains('/') {
+        return None;
+    }
+    Some(id.to_string())
+}
+
+/// Traduit une erreur de pool/job en réponse stable pour l'interface.
+fn job_error(error: JobStoreError) -> HttpResponse {
+    let (status, code) = match &error {
+        JobStoreError::Invalid(_) => (400, "invalid_job_request"),
+        JobStoreError::NotFound(_) => (404, "job_not_found"),
+        JobStoreError::Conflict(_) => (409, "invalid_transition"),
+        JobStoreError::Full => (429, "too_many_jobs"),
+        JobStoreError::Persistence(_) => (500, "job_storage_failure"),
+    };
+    HttpResponse::json(
+        status,
+        &json!({ "error": code, "message": error.to_string() }),
+    )
+}
+
+/// Vrai si la requête vient de la page servie par ce gateway, ou d'un client
+/// sans `Origin` (CLI, curl). Un `Origin` étranger est refusé : une page tierce
+/// ne doit pas pouvoir modifier la configuration locale via le navigateur.
+fn same_origin(request: &HttpRequest) -> bool {
+    let Some(origin) = request.header("origin") else {
+        return true;
+    };
+    let Some(host) = request.header("host") else {
+        return false;
+    };
+    let authority = origin
+        .strip_prefix("http://")
+        .or_else(|| origin.strip_prefix("https://"));
+    authority.is_some_and(|authority| authority.eq_ignore_ascii_case(host))
 }
 
 /// Traduit une erreur du magasin en réponse stable pour l'interface.
@@ -1661,5 +2015,99 @@ mod tests {
             404
         );
         assert!(gateway.tasks.is_empty().await, "aucune tâche fantôme");
+    }
+
+    /// Gateway dont le fichier de configuration pointe dans un dossier
+    /// temporaire : aucun test ne touche le `$HOME` de l'opérateur.
+    fn gateway_with_local(tag: &str) -> (Gateway, PathBuf) {
+        let dir = std::env::temp_dir().join(format!(
+            "polygone-gateway-settings-{tag}-{}-{}",
+            std::process::id(),
+            now_secs()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let local = crate::local::LocalPaths {
+            identity_file: dir.join("identity.json"),
+            config_file: dir.join("daemon.toml"),
+            daemon_socket: dir.join("daemon.sock"),
+        };
+        (gateway().with_local(local), dir)
+    }
+
+    fn same_origin_post(path: &str, body: &str) -> HttpRequest {
+        post(path, body).with_headers(vec![
+            ("Host".into(), "127.0.0.1:8088".into()),
+            ("Origin".into(), "http://127.0.0.1:8088".into()),
+        ])
+    }
+
+    #[tokio::test]
+    async fn settings_write_updates_a_real_file_and_emits_an_event() {
+        let (gateway, dir) = gateway_with_local("write");
+        let response = gateway
+            .route(same_origin_post("/api/v1/settings", r#"{"tier":"eco"}"#))
+            .await;
+        assert_eq!(response.status, 200);
+        let body = body_json(&response);
+        assert_eq!(body["config"]["tier"], "eco");
+        assert_eq!(body["source"], "file");
+
+        let raw = std::fs::read_to_string(dir.join("daemon.toml")).unwrap();
+        assert!(raw.contains("tier = \"eco\""), "{raw}");
+
+        let events = body_json(
+            &gateway
+                .route(get("/api/v1/events?kind=settings_updated"))
+                .await,
+        );
+        assert_eq!(events["events"][0]["kind"], "settings_updated");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn settings_write_refuses_a_foreign_origin_without_touching_the_file() {
+        let (gateway, dir) = gateway_with_local("origin");
+        let request = post("/api/v1/settings", r#"{"tier":"eco"}"#).with_headers(vec![
+            ("Host".into(), "127.0.0.1:8088".into()),
+            ("Origin".into(), "https://evil.example".into()),
+        ]);
+        let response = gateway.route(request).await;
+        assert_eq!(response.status, 403);
+        assert_eq!(body_json(&response)["error"], "cross_origin_refused");
+        assert!(!dir.join("daemon.toml").exists());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn settings_write_rejects_invalid_bodies_without_writing() {
+        let (gateway, dir) = gateway_with_local("invalid");
+        for body in [
+            r#"{"tier":"turbo"}"#,
+            r#"{"max_cpu_percent":150}"#,
+            r#"{"unknown":1}"#,
+            r#"{}"#,
+        ] {
+            let response = gateway.route(post("/api/v1/settings", body)).await;
+            assert_eq!(response.status, 400, "{body}");
+            assert_eq!(body_json(&response)["error"], "invalid_settings");
+        }
+        assert!(!dir.join("daemon.toml").exists());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn settings_get_stays_read_only_and_reports_the_new_tier() {
+        let (gateway, dir) = gateway_with_local("readback");
+        let response = gateway
+            .route(same_origin_post(
+                "/api/v1/settings",
+                r#"{"max_cpu_percent":25,"max_ram_percent":35,"max_bandwidth_percent":45,"max_gpu_percent":10}"#,
+            ))
+            .await;
+        assert_eq!(response.status, 200);
+        let body = body_json(&gateway.route(get("/api/v1/settings")).await);
+        assert_eq!(body["config"]["tier"], "custom");
+        assert_eq!(body["config"]["custom_limits"]["max_cpu_percent"], 25);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

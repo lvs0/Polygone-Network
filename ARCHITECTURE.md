@@ -113,20 +113,48 @@ polygone/
 └── .github/workflows/            ci.yml · release.yml
 ```
 
-**Reality check — measured 2026-11-05 :**
+**Reality check — re-mesuré 2026-11-22 :**
 
 | Crate        | Fichiers | LOC (rust) | Binaries             | Tests |
 | ------------ | -------- | ---------- | -------------------- | ----- |
-| `core` | 15 | 3716 | — (lib) | 77 |
-| `client` | 40 | 18439 | `polygone` | 322 |
-| `relay` | 4 | 1675 | `polygone-relay` | 28 |
-| `gateway` | 15 | 6260 | `polygone-gateway` | 97 |
+| `core` | 16 | 5082 | — (lib) | 96 |
+| `client` | 40 | 18439 | `polygone` | 325 |
+| `relay` | 4 | 1675 | `polygone-relay` | 29 |
+| `gateway` | 19 | 8572 | `polygone-gateway` | 115 |
 | `petals` | 12 | 3104 | — (lib) | 18 |
 | `serverless` | 3 | 776 | — (lib) | 17 |
 | `fabric` | 8 | 3026 | `polygone-fabric` | 32 |
 | `daemon` | 17 | 11224 | `polygoned` | 133 |
 | doc-tests | — | — | — | comptés dans leur crate |
-| **Total** | **114** | **48220** | **5 binaires** | **724** |
+| **Total** | **119** | **51898** | **5 binaires** | **765** |
+
+> **2026-11-22 (worker local, boucle fermée)** : `crates/gateway/src/worker.rs`
+> exécute réellement les tâches `echo`/`blake3` (bail, acquittement, démarrage,
+> sortie empreintée, `complete`/`fail` motivé) et
+> `GET /api/v1/jobs/{id}/results` relit ces sorties. Mesure du jour, suite
+> workspace complète : **765 tests, 0 échec, 28 suites**
+> (`cargo test --workspace -j 2 --no-fail-fast`) ; gateway **115** (lib 86,
+> main 3, jobs_api 4, jobs_worker 2, local_api 14, remote_compute 1, serve 5),
+> client **325**, relay **29**. Preuve réelle :
+> `docs/proofs/P2-WORKER-LOCAL-2026-11-22.txt` (`./scripts/jobs-smoke.sh`,
+> RC=0). Limite : un seul worker local, aucune exécution sur un second hôte.
+>
+> **2026-11-21 (plan de contrôle Compute)** : `crates/core/src/job.rs` et
+> `crates/gateway/src/jobs.rs` ajoutent pools, jobs batch et baux de tâche.
+> Mesures du jour : core **96** tests, gateway **113** tests (lib 86, main 3,
+> jobs_api 4, local_api 14, remote_compute 1, serve 5). Le total de **759** est
+> arithmétique : la suite workspace complète n'a pas été rejouée ce jour
+> (compilation des dépendances au-delà de 10 min).
+>
+> **2026-11-21 (Polygone Portal + écriture de réglages bornée)** : ajout de
+> `web/portal/*` (Portal local-first branché sur les routes réelles),
+> `POST /api/v1/settings` (validation stricte, origine locale, écriture
+> atomique `0600`, sauvegarde `daemon.toml.bak`, 7 tests) et du passage des
+> en-têtes HTTP jusqu'au routeur. Mesure : **114 fichiers, 48 706 lignes,
+> 5 binaires**. La gateway compte **104 tests mesurés, 0 échec** ; le total
+> de **731** est la somme du tableau, la suite workspace complète n'a pas été
+> re-mesurée dans cette session (compilation des dépendances de test au-delà
+> du délai de 10 minutes).
 
 > Base de mesure initiale du **2026-11-05** après `GW.2` (latence ping/pong), `SEC.1`
 > (modèle de menace par service) et `CLI.6` (refus traduits en actions) :

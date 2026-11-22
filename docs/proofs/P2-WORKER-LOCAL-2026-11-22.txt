@@ -1,0 +1,60 @@
+P2 — worker local : un job batch exécuté jusqu'au résultat
+==========================================================
+Date        : 2026-11-22
+Branche     : mission/portal-v1
+Hôte        : Hope (Linux x86_64, 4 cœurs)
+Binaire     : target/debug/polygone-gateway (construit le 2026-11-22)
+Commande    : ./scripts/jobs-smoke.sh 8123
+Code retour : 0
+
+Ce qui était cassé
+------------------
+Les routes /api/v1/jobs enregistraient une soumission, un bail et des
+transitions, mais AUCUN processus ne prenait le bail. Un job soumis restait
+`queued` indéfiniment : « rien n'aboutit » était exact.
+
+Ce qui a été livré
+------------------
+- crates/gateway/src/worker.rs : worker local qui loue une tâche, l'acquitte,
+  la démarre, exécute la famille déterministe (echo, blake3), enregistre la
+  sortie et son empreinte, puis termine la tâche ou la fait échouer avec un
+  motif nommé.
+- crates/gateway/src/jobs.rs : `TaskOutput` persisté dans le même instantané
+  atomique 0600 que les pools/jobs (champ `outputs`, compatibles avec les
+  fichiers antérieurs grâce à `#[serde(default)]`).
+- crates/gateway/src/routes.rs : GET /api/v1/jobs/{id}/results.
+- crates/gateway/src/lib.rs : worker actif par défaut sur une installation
+  locale ; POLYGONE_GATEWAY_WORKER=0 le désactive.
+- crates/gateway/tests/jobs_worker.rs : 2 tests de bout en bout.
+
+Sortie réelle du smoke
+----------------------
+pool créé : pool_4daa8501b59cb2fa7979035a8ef1d8c4e2822de10d602852fe63e1223ab86f2e
+job soumis : job_8ece035e8e53c0eda24d6ea0fb957573bc8147504bd738005c45e7ccc7f3f18d
+état final : succeeded
+sorties enregistrées : 3
+sortie par tâche (kind=blake3, entrée "polygone", output_len=64) :
+  blake3 de la sortie : 48b1447425010493b2e44072452fb629926b4fd4672d6c5df55a42c2aaa6898c
+  output_hex          : 373531303031346332346238383565383231303865616132643364303164313163
+                        30376137323432376331336564633838323134623339616337393764306333
+                        (les 64 caractères ASCII de l'empreinte BLAKE3 de "polygone")
+OK — un pool, un job batch, un résultat, sur une gateway réelle.
+
+Portes exécutées
+----------------
+cargo fmt --all                                                      RC=0
+cargo clippy -p polygone-gateway --all-targets -- -D warnings        RC=0
+cargo test -p polygone-gateway -j 2                                  115 tests, 0 échec
+  (lib 86, main 3, jobs_api 4, jobs_worker 2, local_api 14,
+   remote_compute 1, serve 5)
+./scripts/jobs-smoke.sh 8123                                         RC=0
+
+Limites assumées — non franchies
+--------------------------------
+- Un seul worker local, une tâche à la fois par job (le modèle core n'autorise
+  qu'un bail actif). Pas de sélection par capacité.
+- Aucun transport d'artefact : la sortie est stockée sur l'hôte de la gateway,
+  pas rapatriée depuis une autre machine.
+- La bearer-token/HTTP reste en boucle locale, sans TLS ni authentification
+  mutuelle.
+- Rien ici ne prouve l'exécution sur un second hôte physique.

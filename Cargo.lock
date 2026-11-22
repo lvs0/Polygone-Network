@@ -3293,6 +3293,7 @@ version = "2.1.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
+ "blake3",
  "dirs 5.0.1",
  "env_logger",
  "hex",

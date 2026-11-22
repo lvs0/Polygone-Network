@@ -26,6 +26,7 @@ anyhow = { workspace = true }
 log = { workspace = true }
 env_logger = "0.11"
 hex = "0.4"
+blake3 = { workspace = true }
 base64 = "0.22"
 qrcode = "0.14"
 image = { version = "0.25", default-features = false, features = ["png"] }

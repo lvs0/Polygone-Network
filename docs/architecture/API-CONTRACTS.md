@@ -149,7 +149,8 @@ borné (`MAX_BODY_BYTES`). Réponses JSON, erreurs en texte ou JSON.
 | GET | `/api/v1/identity` | — | identité publique locale (voir §2.4) | 404 (`identity_absent`), 500 (`identity_unreadable`) |
 | GET | `/api/v1/daemon` | — | résumé du `hello` daemon (voir §2.4) | 503 (`daemon_absent`), 502 (`daemon_protocol`) |
 | GET | `/api/v1/resources` | — | `status_response` relayé tel quel (voir §2.4) | 503 (`daemon_absent`), 502 (`daemon_protocol`, `daemon_refused`) |
-| GET | `/api/v1/settings` | — | `{config, source, path}` lecture seule (voir §2.4) | 500 (`config_invalid`, `config_unreadable`) |
+| GET | `/api/v1/settings` | — | `{config, source, path}` (voir §2.4) | 500 (`config_invalid`, `config_unreadable`) |
+| POST | `/api/v1/settings` | `{tier?, max_cpu_percent?, max_ram_percent?, max_bandwidth_percent?, max_gpu_percent?}` | configuration **relue** (voir §2.6) | 400 (`invalid_settings`), 403 (`cross_origin_refused`), 409 (`config_invalid`), 500 (`settings_write_failed`, `config_unreadable`) |
 | GET | `/api/v1/usage` | — | `ledger_response` relayé tel quel (voir §2.4) | 503 (`daemon_absent`), 501 (`ledger_unsupported`), 502 |
 | GET | `/api/v1/events?since=&limit=&kind=` | — | page d'événements bornée (voir §2.4) | 400 (`invalid_since`, `invalid_limit`, `invalid_kind`, `unknown_parameter`) |
 | POST | `/api/v1/pair/request` | `{device_name, kem_public_key_hex, sign_public_key_hex}` | `{token, expires_in_seconds: 300}` | 400 (champ/clé invalide), 429 (trop d'appairages) |
@@ -467,6 +468,126 @@ persistance rechargée, heartbeat bloqué après révocation).
 
 ---
 
+### 2.6 Écriture bornée des réglages (`beta`, livré le 2026-11-21)
+
+`POST /api/v1/settings` modifie **uniquement** `daemon.toml` : palier et quatre
+plafonds. L'identité et les secrets ne sont pas modifiables par cette route.
+
+**Corps** — champ inconnu refusé (`deny_unknown_fields`) :
+
+```json
+{ "tier": "custom",
+  "max_cpu_percent": 30, "max_ram_percent": 40,
+  "max_bandwidth_percent": 50, "max_gpu_percent": 0 }
+```
+
+**Règles de validation**
+
+| Règle | Refus |
+|---|---|
+| Palier parmi `eco`, `balanced`, `performance`, `max`, `custom` | `400 invalid_settings` |
+| Quatre plafonds fournis **ensemble**, entiers `0..=100` | `400 invalid_settings` |
+| Plafonds personnalisés ⇒ palier `custom` (et inversement) | `400 invalid_settings` |
+| Corps vide ou champ inconnu | `400 invalid_settings` |
+| `Origin` absent, ou égal à l'hôte local | accepté |
+| `Origin` étranger ou `null` | `403 cross_origin_refused`, **aucune écriture** |
+| `daemon.toml` existant mais invalide | `409 config_invalid`, aucun repli silencieux |
+
+**Garanties d'écriture** : sauvegarde `daemon.toml.bak` (`0600`) avant remplacement,
+fichier temporaire, `fsync`, `0600`, `rename` atomique, `fsync` du dossier. Les clés
+inconnues du TOML sont conservées ; le formatage est normalisé (les commentaires sont
+perdus, la sauvegarde les conserve). La réponse est le résultat de `read_settings`, pas
+l'intention de l'appelant. Un événement `settings_updated` est émis (`tier`, `path`).
+
+**Pourquoi le contrôle d'origine** : la gateway est en loopback avec CORS permissif en
+lecture. Sans vérification d'`Origin`, une page web quelconque ouverte dans le navigateur
+pourrait envoyer un `POST` en `text/plain` vers `127.0.0.1` (CSRF). Un client sans
+`Origin` (CLI, `curl`) reste accepté.
+
+**Tests** : 3 dans `crates/gateway/src/local.rs` (atomicité/sauvegarde/permissions,
+quatre plafonds exigés, refus palier inconnu/hors bornes/corps vide) et 4 dans
+`crates/gateway/src/routes.rs` (écriture réelle + événement, origine étrangère sans
+écriture, corps invalides sans écriture, relecture `GET`).
+
+### 2.7 Plan de contrôle Compute — pools, jobs, baux (`alpha`, livré le 2026-11-21)
+
+Nouveau domaine produit du reset : un pool privé, un job batch, un bail de
+tâche. Ce sont les **premières** routes qui portent le parcours visé par le reset ;
+le runner de nœud et le transfert d'artefacts ne sont pas encore branchés.
+
+| Méthode | Route | Corps | Réponse |
+|---|---|---|---|
+| POST | `/api/v1/pools` | `{name, owner}` | `201 {pool}` |
+| GET | `/api/v1/pools` | — | `200 {pools}` |
+| GET | `/api/v1/pools/{id}` | — | `200 {pool}` |
+| POST | `/api/v1/pools/{id}/members` | `{node_id}` | `200 {pool}` (idempotent) |
+| POST | `/api/v1/jobs` | voir ci-dessous | `201 {job}` |
+| GET | `/api/v1/jobs?limit=&offset=` | — | `200 {jobs}` |
+| GET | `/api/v1/jobs/{id}` | — | `200 {job}` |
+| POST | `/api/v1/jobs/{id}/cancel` | `{}` | `200 {job}` |
+| POST | `/api/v1/jobs/{id}/lease` | `{worker, task_id, ttl_seconds?}` | `200 {job}` |
+| POST | `/api/v1/jobs/{id}/ack` | `{worker}` | `200 {job}` |
+| POST | `/api/v1/jobs/{id}/start` | `{}` | `200 {job}` |
+| POST | `/api/v1/jobs/{id}/complete` | `{task_id}` | `200 {job}` |
+| POST | `/api/v1/jobs/{id}/fail` | `{task_id, reason}` | `200 {job}` |
+| GET | `/api/v1/jobs/{id}/results` | — | `200 {job_id, results[]}` |
+
+**Corps de soumission** — champ inconnu refusé :
+
+```json
+{ "pool_id": "pool_…", "owner": "owner-node", "name": "sample batch",
+  "workload_digest": "<64 hex>", "task_count": 4, "kind": "echo",
+  "input_hex": "68656c6c6f", "deadline_in_seconds": 600, "max_attempts": 2,
+  "output_paths": ["out/result.txt"], "max_output_bytes": 65536,
+  "allow_network": false, "allow_filesystem_write": false }
+```
+
+**Règles tenues par le modèle `polygone_core::job`**
+
+- Digest de charge : 64 caractères hexadécimaux, jamais un nom mutable.
+- Chemins de sortie : relatifs, sans `..`, sans composant vide, sans doublon,
+  sans caractère de contrôle. Un manifeste ne peut pas écrire hors du workspace.
+- Politique de retry : `max_attempts` 1–8, identique sur chaque tâche et sur le
+  job ; backoff exponentiel plafonné (`delay_ms`), jitter côté ordonnanceur.
+- Machine à états : `CREATED → VALIDATING → QUEUED → LEASED → ACCEPTED →
+  RUNNING → SUCCEEDED`, plus `RETRY_WAIT`, `FAILED`, `CANCELLED`, `EXPIRED`.
+  Toute transition non listée est refusée en nommant les deux états.
+- Un seul bail actif par job dans cette version ; un second bail concurrent est
+  refusé `409`. Le bail porte `id`, `job_id`, `pool_id`, `task_id`, `worker`,
+  `attempt`, `issued_at`, `expires_at`.
+- Expiration : `lease_expired` marque la tentative `lease_lost`, remet la tâche
+  en file si des tentatives restent, sinon `failed`. Un résultat n'est jamais
+  fabriqué par la gateway.
+- Historique séparé : `attempts` conserve chaque tentative avec son `lease_id` ;
+  l'identité logique de la tâche reste la même dans `task_states`.
+
+**Erreurs** : `400 invalid_job_request`, `404 job_not_found` (pool ou job),
+`409 invalid_transition`, `429 too_many_jobs`, `500 job_storage_failure`.
+
+**Persistance** : un instantané atomique `0600` (`$POLYGONE_GATEWAY_JOBS`, sinon
+`~/.polygone/jobs.json`), temporaire + `fsync` + `rename` + `fsync` du dossier.
+Un fichier illisible est mis en quarantaine, jamais supprimé ; sans fichier
+configuré, l'état est en mémoire seulement (tests).
+
+**Worker local** : la gateway exécute elle-même les tâches publiées (`echo`,
+`blake3`) — bail, acquittement, démarrage, sortie empreintée, `complete` ou
+`fail` motivé. Chaque sortie est conservée dans le même instantané atomique et
+relue par `GET /api/v1/jobs/{id}/results` (`output_hex`, `output_len`,
+`blake3`, `produced_at`). `POLYGONE_GATEWAY_WORKER=0` désactive ce worker quand
+seuls d'autres hôtes doivent exécuter.
+
+**Limites assumées** : un seul worker local, une tâche à la fois par job ; pas
+de worker daemon sur un autre hôte, pas de transport d'artefact, pas de
+sélection de worker par capacité, pas d'accès depuis un autre hôte (la gateway
+reste en loopback).
+
+**Tests** : 19 dans `crates/core/src/job.rs` (cycle, transitions, bail, retries,
+contrat de sortie, digest, JSON), 5 dans `crates/gateway/src/jobs.rs`
+(persistance, pool, bail expiré, refus), 4 dans `crates/gateway/tests/jobs_api.rs`
+(parcours HTTP complet, 404, traversée, double bail), 2 dans
+`crates/gateway/tests/jobs_worker.rs` (job exécuté jusqu'à `succeeded` avec une
+sortie par tâche, 404 des résultats d'un job inconnu).
+
 ## 3. Relais TCP — handshake et trames (`stable` pour le handshake v1)
 
 **Handshake** (documenté en détail dans
@@ -529,7 +650,7 @@ Les commandes de diagnostic (`doctor`, `verite`, `ecosysteme`) affichent
 | `tasks` (créer, suivre, annuler, résultat) | **partiel** : création, lecture, annulation et résultat signé en local via gateway ; aucun placement multi-nœuds ni historique |
 | `storage` (quotas, réservations, blocs) | partiel ; pas d'API |
 | `usage` (historique, consommation) | **partiel** : réservations actives + refus via `GET /api/v1/usage` (§2.4) ; l'historique de consommation n'est pas enregistré |
-| `settings` (lire/écrire la config via API) | **lecture seule livrée** (`GET /api/v1/settings`, §2.4) ; écriture : CLI (F1-SEC-04) |
+| `settings` (lire/écrire la config via API) | **lecture + écriture bornée livrées** (`GET` §2.4, `POST` §2.6) ; identité et secrets restent CLI |
 | `events` (flux de changements) | **livré** : flux borné à curseur `GET /api/v1/events` (§2.4, F1-EVT-01) ; pas de SSE/WebSocket |
 | `diagnostics` (supervision agrégée) | **partiel** : rapport local `/api/v1/diagnostics` ; pas de flux, pas de métriques historiques |
 | `device reuse` (rôles par appareil) | **partiel** : proposition CLI fondée sur les mesures du daemon ; aucun rôle activé, aucune API |
@@ -575,7 +696,7 @@ lire/agir sans types internes ».
 | `network` | Graphe de routage du relais + débit par pair exposés | valeurs issues de mesures réelles, `null` si non mesuré | mesures RTT/débit inter-hôtes (mission en cours, Cue sandbox) |
 | `tasks` | Ordonnanceur multi-nœuds (placement) | placement fondé sur RTT/débit mesurés ; reçu signé vérifié par le demandeur | mesures inter-hôtes + F1-TASK-01..03 (faits) |
 | `usage` | **FAIT (2026-11-19)** : `GET /api/v1/usage` = instantané du ledger (capacité `ledger` additive, §1). Prochain pas : historique borné de consommation (ticket F1-USG à ouvrir — le ledger n'enregistre pas les baux clos) | `local_api.rs` + `client.rs` : parité socket, allocation/release reflétées, daemon ancien → 501 pas un ledger vide | resources exposé — acquis |
-| `settings` | **FAIT (2026-11-19)** : `GET /api/v1/settings` lecture seule (§2.4). Prochain pas : écriture bornée (F1-SEC-04) | `local_api.rs` : defaults produit si absent, config invalide → 500 jamais masquée, vocabulaire tier du fil | — |
+| `settings` | **FAIT (2026-11-21)** : `GET` §2.4 + `POST` borné §2.6. Prochain pas : écritures d'identité (créer/restaurer/révoquer), après conception d'un canal local authentifié | `local.rs` + `routes.rs` : atomicité, sauvegarde, origine locale, plafonds complets, config invalide → 409 | — |
 | `events` | **FAIT (2026-11-19)** : F1-EVT-01, flux borné à curseur `GET /api/v1/events` (§2.4), 14 kinds réels (`node_revoked` ajouté le 2026-11-20). Prochain pas : kinds erreur détaillés quand les services publieront leurs erreurs | `events.rs` + `local_api.rs` : ordre monotone, gap à l'éviction, rejeu curseur, plafond de page, paramètres invalides → 400 | F1-API-01 — acquis |
 
 **Sources revérifiées le 2026-11-19 sur `8307094`** : table de routage

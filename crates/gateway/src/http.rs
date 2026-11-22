@@ -15,6 +15,9 @@ pub struct HttpRequest {
     pub path: String,
     /// Chaîne de requête brute, sans le `?`. Vide s'il n'y en a pas.
     pub query: String,
+    /// En-têtes reçus, dans l'ordre du fil. Les noms sont conservés tels
+    /// qu'envoyés ; les lecteurs comparent sans tenir compte de la casse.
+    pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
 }
 
@@ -26,6 +29,7 @@ impl HttpRequest {
             method: method.into(),
             path: path.into(),
             query: String::new(),
+            headers: Vec::new(),
             body,
         }
     }
@@ -33,6 +37,19 @@ impl HttpRequest {
     pub fn with_query(mut self, query: impl Into<String>) -> Self {
         self.query = query.into();
         self
+    }
+
+    pub fn with_headers(mut self, headers: Vec<(String, String)>) -> Self {
+        self.headers = headers;
+        self
+    }
+
+    /// Première valeur d'un en-tête, comparaison insensible à la casse.
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
     }
 }
 
