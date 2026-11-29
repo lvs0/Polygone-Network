@@ -106,6 +106,6 @@ public_env = env.copy()
 public_env["POLYGONE_GATEWAY_ADDR"] = f"0.0.0.0:{free_port()}"
 rejected = subprocess.run([str(binary)], cwd=work, env=public_env, text=True, capture_output=True, timeout=5)
 assert rejected.returncode != 0, "Gateway unexpectedly accepted a public bind"
-assert "écoute publique refusée" in rejected.stderr, rejected.stderr
+assert "écoute non locale refusée" in rejected.stderr, rejected.stderr
 print("gateway smoke: public HTTP bind refused: PASS")
 PY
