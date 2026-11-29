@@ -85,8 +85,9 @@ vérification de types, l'extraction et l'installation sont le code réel de
   `echo` et `blake3`, sans shell, sans E/S, sans code arbitraire.
 - **Rien sur la Porte A.** Un parcours vérifié sur une machine ne remplace pas
   deux hôtes physiques ; voir `docs/proofs/P4-INSTALL-COMPUTE-ALPHA-2026-11-24.md` §7.
-- **Rien sur macOS.** La plateforme de référence reste Linux x86_64 ; les
-  cibles macOS sont construites mais non exécutées ici.
+- **Rien sur l'exécution macOS.** Deux DMG non signés sont produits ; la
+  plateforme de référence reste Linux x86_64 et les cibles macOS ne sont pas
+  exécutées ici.
 
 ## 5. Reprise vérifiée du 2026-11-29 — binaire `2.2.0-beta.1`
 
@@ -108,3 +109,15 @@ révélé l'écart (`unknown field 'worker'`), puis la recompilation qui l'a clo
 
 Cette archive est un artefact local vérifié, pas une release publiée. Le parcours
 Compute reste sur un seul hôte physique, avec un worker en processus séparé.
+
+## 6. Installateurs natifs — 2026-11-29
+
+| Artefact | Vérification locale |
+|---|---|
+| `dist/native/polygone-windows-x86_64/polygone-2.2.0-beta.1-windows-x86_64.exe` | `84d56b03cbbd65aa8a6f0a549cdb97c0f6e465097a09d68986520fea8facade1`, 4 906 222 octets, PE32 Windows (Inno Setup) |
+| `dist/native/polygone-macos-aarch64/polygone-aarch64.dmg` | `8d8c32f03ba2b9c9f23fe3b4d9338f10ed1ecb78715633743c3fac9e26508286`, 8 362 640 octets, Apple DMG v4 |
+| `dist/native/polygone-macos-x86_64/polygone-x86_64.dmg` | `3fab37ec54ebe3842827b48762fa4021927b0de0fb1ed15a70fcf3100ce490c7`, 9 125 444 octets, Apple DMG v4 |
+
+Preuve : run `native-installers` `46258857026`, run `CI` final `46259882741` vert
+(canari Windows échec attendu non bloquant). Ces artefacts sont locaux, non
+signés, non publiés, et aucun test d'exécution Windows/macOS n'a été fait.

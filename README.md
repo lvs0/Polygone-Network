@@ -30,8 +30,8 @@ par service est dans le Portal (`Services`) et dans `STAGING.md`.
 
 ## Lancer le produit
 
-Prérequis : **Linux x86_64** (plateforme de référence validée). macOS et Windows ne sont
-pas annoncés comme supportés sans preuve réelle.
+Prérequis : **Linux x86_64** (plateforme de référence validée). macOS et Windows disposent
+d'artefacts non signés expérimentaux, sans exécution validée sur cible.
 
 ### Depuis une release
 
@@ -186,7 +186,7 @@ un appareil (`POST /api/v1/nodes/{id}/revoke`), créer/annuler une tâche
 - Pas de RAM distante magique : Polygone déporte des tâches, il ne transforme pas la RAM
   d'un pair en RAM locale.
 - Pas de stockage permanent promis ; le ledger ne conserve pas l'historique.
-- macOS et Windows non prouvés. Un test local ne prouve pas un réseau entre deux hôtes.
+- Produits macOS/Windows non exécutés sur cible ; des artefacts non signés existent, un test local ne prouve pas un réseau entre deux hôtes.
 - Aucun jeton `POLY`, aucune marketplace, aucune spéculation.
 
 ## Documentation

@@ -13,11 +13,17 @@
 - `scripts/compute-alpha.sh` clôt le job négatif avec le `worker` exigé par le
   contrat `FailRequest`; sans ce champ, la preuve s'arrêtait sur un HTTP 400.
 - Nouvelle cible `make install-proof` pour rejouer cette preuve sans publication.
+- Installateurs natifs non signés produits par le run `46258857026` : `.exe` Windows
+  `84d56b03cbbd65aa8a6f0a549cdb97c0f6e465097a09d68986520fea8facade1`, DMG aarch64
+  `8d8c32f03ba2b9c9f23fe3b4d9338f10ed1ecb78715633743c3fac9e26508286`, DMG x86_64
+  `3fab37ec54ebe3842827b48762fa4021927b0de0fb1ed15a70fcf3100ce490c7`.
 
 ### Vérification
 - Workspace : 794 tests réussis, Clippy strict et fmt à zéro ; cohérence des
   documents, matrice CI, installateur, relais deux processus et Portal Compute
-  réellement vérifiés. Publication : aucune release, étiquette ni poussée.
+  réellement vérifiés. CI finale run `46259882741` verte, canari Windows échec
+  attendu non bloquant. Aucune release ni étiquette ; branche `mission/portal-v1`
+  poussée sur `github`.
 
 ## [Unreleased] — 2026-11-24 — Polygone TUI : console terminal réelle
 

@@ -91,8 +91,8 @@ partagées sur toutes les plateformes. »
 | Plateforme | Compilation | Tests | Isolation OS | Statut autorisé |
 |---|---|---|---|---|
 | Linux | oui | 432 | `--isoler` systemd/cgroup v2 | **Supporté** |
-| macOS | oui | partiels | aucune | **Expérimental** |
-| Windows (lite) | oui, `windows-lite` + installateur non signé | build seul, tests non exécutés | aucune | **Expérimental — CLI/gateway/node, daemon absent** |
+| macOS | oui | partiels | aucune | **Expérimental — DMG non signé produit, non exécuté sur cible** |
+| Windows (lite) | oui, `windows-lite` + installateur Inno Setup non signé | build CLI/gateway/node, tests non exécutés | aucune | **Expérimental — CLI/gateway/node, daemon absent** |
 
 ## 7. Réseau : ce qui est prouvé et ce qui ne l'est pas
 

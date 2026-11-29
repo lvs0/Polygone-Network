@@ -37,17 +37,18 @@ Preuve détaillée : `docs/proofs/P4-INSTALL-COMPUTE-ALPHA-2026-11-24.md` §8 et
 
 | Champ | État vérifié |
 |---|---|
-| Branche | `mission/portal-v1`, HEAD `f6d4d37`, arbre toujours modifié ; aucun commit, merge, reset, push ni tag |
-| Sauvegarde | `/home/lvs0/Ops/backups/polygon-review-20261128-161953` (`working-tree.diff`, `status.txt`, `head.txt`) avant toute édition |
+| Branche | `mission/portal-v1`, HEAD `2969b3e`, poussée sur `github` ; aucun tag ni release, aucun merge/reset |
+| Sauvegarde | `/home/lvs0/Ops/backups/polygon-review-20261128-161953` et `/home/lvs0/Ops/backups/polygon-install-20261129-105736` avant édition |
 | Correction bloquante | `TaskRequest` et `FailRequest` exigent `worker` ; `JobStore::ensure_leased_worker` vérifie bail actif, identité, tâche et expiration avant toute transition ; un worker sans bail reçoit `409 invalid_transition` et n'écrit aucun état ; signature/jeton ne sont pas remplacés |
 | Test de sécurité | `jobs::tests::completion_requires_the_leased_worker` : le worker `node-b` est refusé, `node-a` titulaire du bail complète le job ; `8/8` tests `jobs::tests` réussis |
 | Véracité | `views.js`, `index.html`, `compute.html`, `compute.js`, `README.md`, `docs/PORTAL.md` et `ARCHITECTURE.md` corrigés : signature ML-DSA seulement avec exécuteur attaché, jobs vérifiés par BLAKE3, loopback par défaut avec jeton pour non-local, « — » pour état inconnu, pas de sandbox OS revendiqué |
 | Support | `scripts/support-bundle.sh` + cible `make support` ; bundle réel généré sous `/home/lvs0/Ops/support/polygone-support-20261128T152740Z` avec `report.txt`, `diagnostics.json` et archive `.tar.gz` ; secrets inventoriés comme présents mais non copiés |
 | Rust | `cargo test -j 1 --workspace --no-fail-fast` : **794 réussis, 0 échec** ; `cargo clippy -j 1 --workspace --all-targets -- -D warnings` : exit 0 ; `cargo fmt --all -- --check` : exit 0 |
-| Documents | `node scripts/check-docs.mjs --tests 794` : documents cohérents ; `node scripts/check-ci-honesty.mjs` : matrice honnête, 6 jobs, Windows hors job bloquant ; `git diff --check` : exit 0 |
+| Documents | `node scripts/check-docs.mjs --tests 794` : documents cohérents ; `node scripts/check-ci-honesty.mjs` : matrice honnête, 7 jobs, Windows lite bloquant et portage complet non bloquant ; `git diff --check` : exit 0 ; CI finale run `46259882741` **verte** (canari Windows échec attendu non bloquant) |
 | Smoke | `make smoke` → `scripts/p0-two-process.sh` **PASS** : A `55c913f4…` → relais `127.0.0.1:27896` → B `8f929790…`, session `b3a06fc3744e93f3`, 7 fragments (4 suffisent), livraison authentifiée, `HELLO_DENIED auth_required`, aucun secret dans les trois journaux |
-| Limites | HTTP porteur sans TLS ; flag legacy `HELLO` documenté et cantonné au mode interop (section suivante) ; limites CPU/RAM/disque/pause/concurrence/placement majoritairement partielles ; aucun test sur second hôte physique |
-| Rollback | restaurer le working tree depuis la sauvegarde ci-dessus ; aucune suppression, aucun reset, aucun push |
+| Installateurs natifs | run `46258857026` : `.exe` Windows `84d56b03cbbd65aa8a6f0a549cdb97c0f6e465097a09d68986520fea8facade1` (4 906 222 octets), DMG aarch64 `8d8c32f03ba2b9c9f23fe3b4d9338f10ed1ecb78715633743c3fac9e26508286` (8 362 640 octets), DMG x86_64 `3fab37ec54ebe3842827b48762fa4021927b0de0fb1ed15a70fcf3100ce490c7` (9 125 444 octets) ; empreintes vérifiées localement |
+| Limites | HTTP porteur sans TLS ; flag legacy `HELLO` documenté et cantonné au mode interop (section suivante) ; limites CPU/RAM/disque/pause/concurrence/placement majoritairement partielles ; aucun test sur second hôte physique ; installateurs non signés et non exécutés sur Windows/macOS |
+| Rollback | restaurer l'arbre depuis la sauvegarde ci-dessus ; aucun reset ni suppression ; annuler le push avec `git push github --delete mission/portal-v1` uniquement sur demande |
 
 ## Polygone TUI — console terminal réelle — 2026-11-24
 
