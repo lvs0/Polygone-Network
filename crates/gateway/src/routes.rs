@@ -131,6 +131,22 @@ impl Gateway {
         if request.body.len() > crate::MAX_BODY_BYTES {
             return HttpResponse::text(413, "corps trop volumineux").cors();
         }
+        // En mode authentifié, l'API exige un jeton porteur. Sans jeton, la
+        // gateway reste un service de boucle locale : elle n'écoute pas
+        // ailleurs (voir `validate_bind_addr`).
+        if let Some(expected) = self.api_token.as_deref()
+            && request.path.starts_with("/api/v1/")
+            && !bearer_matches(request.header("authorization"), expected)
+        {
+            return HttpResponse::json(
+                401,
+                &json!({
+                    "error": "api_token_required",
+                    "message": "jeton d'API absent ou invalide"
+                }),
+            )
+            .cors();
+        }
 
         let path = request.path.as_str();
         let response = match (method.as_str(), path) {
@@ -1115,6 +1131,7 @@ fn job_error(error: JobStoreError) -> HttpResponse {
         JobStoreError::Invalid(_) => (400, "invalid_job_request"),
         JobStoreError::NotFound(_) => (404, "job_not_found"),
         JobStoreError::Conflict(_) => (409, "invalid_transition"),
+        JobStoreError::Integrity(_) => (400, "integrity_mismatch"),
         JobStoreError::Full => (429, "too_many_jobs"),
         JobStoreError::Persistence(_) => (500, "job_storage_failure"),
     };
@@ -1122,6 +1139,32 @@ fn job_error(error: JobStoreError) -> HttpResponse {
         status,
         &json!({ "error": code, "message": error.to_string() }),
     )
+}
+
+/// Vrai si l'en-tête `Authorization` porte exactement le jeton attendu.
+///
+/// Comparaison à longueur constante : un jeton ne doit pas pouvoir être deviné
+/// octet par octet à partir du temps de réponse du serveur.
+fn bearer_matches(header: Option<&str>, expected: &str) -> bool {
+    let Some(value) = header else {
+        return false;
+    };
+    let Some(token) = value
+        .strip_prefix("Bearer ")
+        .or_else(|| value.strip_prefix("bearer "))
+    else {
+        return false;
+    };
+    if token.len() != expected.len() {
+        return false;
+    }
+    token
+        .bytes()
+        .zip(expected.bytes())
+        .fold(0u8, |accumulator, (left, right)| {
+            accumulator | (left ^ right)
+        })
+        == 0
 }
 
 /// Vrai si la requête vient de la page servie par ce gateway, ou d'un client

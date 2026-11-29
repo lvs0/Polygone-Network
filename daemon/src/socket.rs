@@ -13,6 +13,8 @@
 //! au demeurant jamais rien envoyé : `send` sortait en silence tant que le fichier
 //! n'existait pas, et rien ne l'a jamais créé.
 
+#![cfg_attr(not(unix), allow(dead_code))]
+
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json;
@@ -22,15 +24,32 @@ use std::ffi::OsString;
 use std::fs::{self, File};
 use std::hash::{Hash, Hasher};
 use std::io::{self, Read, Write};
+#[cfg(unix)]
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+#[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+#[cfg(unix)]
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock};
+#[cfg(unix)]
 use std::thread;
 use std::time::{Duration, Instant};
+
+#[cfg(unix)]
+fn set_private_file_permissions(file: &File) -> io::Result<()> {
+    file.set_permissions(fs::Permissions::from_mode(0o600))
+}
+
+#[cfg(windows)]
+fn set_private_file_permissions(_file: &File) -> io::Result<()> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "permissions privées non implémentées sur Windows",
+    ))
+}
 
 /// Nom de la variable d'environnement qui impose le chemin du socket.
 ///
@@ -941,7 +960,7 @@ impl Ledger {
                 .create(true)
                 .truncate(true)
                 .open(&tmp)?;
-            file.set_permissions(fs::Permissions::from_mode(0o600))?;
+            set_private_file_permissions(&file)?;
             if let Err(e) = file.write_all(&bytes).and_then(|_| file.sync_all()) {
                 let _ = fs::remove_file(&tmp);
                 return Err(e);
@@ -1585,6 +1604,7 @@ fn salvage_id(line: &[u8]) -> Option<String> {
 /// Ne supprime **jamais** une instance vivante : si quelqu'un répond à la
 /// connexion de test, on refuse de démarrer. Un fichier qui n'est pas un
 /// socket n'est pas touché non plus — ce n'est pas à nous de l'effacer.
+#[cfg(unix)]
 pub fn bind_listener(path: &Path) -> io::Result<UnixListener> {
     // `ensure_dir()` vise le chemin global ; ici on crée le parent du chemin
     // demandé pour que les tests puissent travailler ailleurs.
@@ -1636,6 +1656,7 @@ pub fn bind_listener(path: &Path) -> io::Result<UnixListener> {
 /// La connexion est tentée dans un thread pour rester bornée dans le temps :
 /// un socket mort répond vite (connexion refusée), mais on ne veut pas en
 /// dépendre. En cas de dépassement, on considère qu'il n'y a personne.
+#[cfg(unix)]
 fn probe_listener(path: &Path, timeout: Duration) -> bool {
     let (tx, rx) = mpsc::channel();
     let target = path.to_path_buf();
@@ -1661,6 +1682,7 @@ fn probe_listener(path: &Path, timeout: Duration) -> bool {
 /// déjà récupérer un orphelin), tandis qu'un arrêt définitif veut un nettoyage.
 /// Le partage est le suivant : le serveur possède la connexion, l'appelant
 /// possède le chemin.
+#[cfg(unix)]
 pub fn remove_socket_file(path: &Path) -> io::Result<()> {
     // `symlink_metadata` ne suit pas les liens, comme dans `bind_listener` :
     // un lien vers un fichier utilisateur ne doit pas nous faire supprimer
@@ -1692,6 +1714,7 @@ pub fn remove_socket_file(path: &Path) -> io::Result<()> {
 /// connexion sont en mode **bloquant** ici — le mode non bloquant ne concerne
 /// que le listener, et sur Linux un flux accepté n'hérite pas de `O_NONBLOCK` —
 /// donc ce `WouldBlock` ne peut venir que du délai (voir `is_timeout`).
+#[cfg(unix)]
 fn set_connection_timeouts(stream: &UnixStream, timeout: Duration) -> io::Result<()> {
     stream.set_read_timeout(Some(timeout))?;
     stream.set_write_timeout(Some(timeout))
@@ -1939,6 +1962,7 @@ impl RateLimiter {
 /// Passe-partout du délai nominal : délègue à `serve_with_timeout`. Ne supprime
 /// **pas** le fichier de socket à l'arrêt — c'est l'appelant qui sait si un
 /// redémarrage est prévu (voir `remove_socket_file`).
+#[cfg(unix)]
 pub fn serve(listener: UnixListener, state: Arc<RwLock<DaemonState>>, shutdown: Arc<AtomicBool>) {
     serve_with_timeout(listener, state, shutdown, CONNECTION_IDLE_TIMEOUT);
 }
@@ -1947,6 +1971,7 @@ pub fn serve(listener: UnixListener, state: Arc<RwLock<DaemonState>>, shutdown: 
 ///
 /// Existe pour que les tests puissent vérifier l'expiration d'une connexion en
 /// quelques centaines de millisecondes au lieu d'attendre le délai nominal.
+#[cfg(unix)]
 pub fn serve_with_timeout(
     listener: UnixListener,
     state: Arc<RwLock<DaemonState>>,
@@ -1959,6 +1984,7 @@ pub fn serve_with_timeout(
 /// Démarre le serveur avec un chemin de persistance explicite. Utile pour
 /// héberger plusieurs instances isolées (tests, intégration, environnements
 /// dédiés) sans modifier une variable d'environnement globale.
+#[cfg(unix)]
 pub fn serve_with_timeout_at(
     listener: UnixListener,
     state: Arc<RwLock<DaemonState>>,
@@ -2069,6 +2095,7 @@ pub fn serve_with_timeout_at(
 }
 
 /// Répond « trop de monde » puis ferme — sans jamais garder la connexion.
+#[cfg(unix)]
 fn refuse_connection(mut stream: UnixStream) {
     let reply = Reply::Error {
         id: None,
@@ -2085,6 +2112,7 @@ fn refuse_connection(mut stream: UnixStream) {
 ///
 /// `idle_timeout` borne la durée de vie de la connexion : au-delà de ce délai
 /// sans donnée entrante (ou sans écriture possible), elle est fermée.
+#[cfg(unix)]
 pub fn handle_client(
     mut stream: UnixStream,
     state: Arc<RwLock<DaemonState>>,
@@ -2257,12 +2285,13 @@ fn decode_line_with_version(line: &[u8]) -> Result<(Request, u8), DecodeError> {
 /// l'appelant, qui ferme la connexion. Il n'y a rien à dire à un client qui
 /// n'écoute pas ses réponses.
 /// Écrit une réponse dans la version du pair, puis vide le tampon.
+#[cfg(unix)]
 fn write_reply_with_version(stream: &mut UnixStream, reply: &Reply, version: u8) -> io::Result<()> {
     stream.write_all(encode_with_version(reply, version).as_bytes())?;
     stream.flush()
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::io::{BufRead, BufReader};
@@ -3524,7 +3553,7 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod server_tests {
     use super::*;
     use crate::policy::glow_up::DaemonConfig;

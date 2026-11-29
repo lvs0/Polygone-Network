@@ -96,11 +96,13 @@ jamais recevoir de clé.
 | Rejeu | rejet au destinataire, pas au relais (choix assumé) | tests réseau |
 | Fuite de métadonnées non nommée | mesure réelle des champs visibles (source, destination, taille, cadence, session) | `SEC.10`, `docs/threat-msg.md`, `scripts/relay-metadata-audit.mjs` |
 
-**Risques résiduels.** HELLO non authentifié cryptographiquement (l'authenticité
-vit chez le destinataire) ; métadonnées de graphe social ; corrélation
-relais + sortie Hide en mono-saut. La mesure SEC.10 confirme que le relais voit
-source, destination, taille, cadence et session : la confidentialité porte sur
-le contenu, pas sur le graphe (`docs/threat-msg.md`).
+**Risques résiduels.** Le handshake strict est signé et les `HELLO` hérités sont
+refusés par défaut ; le mode `--allow-insecure-hello` rétablit l'ancien `HELLO`
+non authentifié uniquement pour l'interopérabilité et ne doit pas être utilisé
+en production. Métadonnées de graphe social ; corrélation relais + sortie Hide
+en mono-saut. La mesure SEC.10 confirme que le relais voit source, destination,
+taille, cadence et session : la confidentialité porte sur le contenu, pas sur
+le graphe (`docs/threat-msg.md`).
 
 **Ne protège pas.** Un opérateur qui conserve les métadonnées, ni un adversaire
 qui observe les deux extrémités du chemin.

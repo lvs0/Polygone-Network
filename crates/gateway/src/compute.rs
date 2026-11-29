@@ -1,10 +1,11 @@
 //! compute.rs — pont d'exécution distante du gateway (mission, cycle 1).
 //!
-//! Le gateway réutilise le chemin PROUVÉ sur deux hôtes physiques
+//! Le gateway réutilise le chemin authentifié du P0
 //! (P0-DEUX-HOTES-2026-11-19) : `polygone_client::net::borrow_compute`
 //! (tâche chiffrée ML-KEM-768, grant ML-DSA-65 vérifié contre l'ancre TOFU
-//! `peers.json`, recomputation locale L1, ADR-0003). Aucune crypto n'est
-//! réécrite ici. Ce module ajoute :
+//! `peers.json`, recomputation locale L1, ADR-0003). Le transport entre deux
+//! hôtes physiques y est prouvé ; l'exécution d'un job Compute sur deux hôtes
+//! physiques reste à démontrer. Aucune crypto n'est réécrite ici. Ce module ajoute :
 //!   - le garde-fou fail-closed (pair non approuvé → AUCUNE exécution) ;
 //!   - le recalcul local L1 optionnel d'une commande déterministe ;
 //!   - un [`RemoteReceipt`] honnête (`producer-signed` ≠ `recomputed-local`).

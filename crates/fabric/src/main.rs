@@ -4,9 +4,13 @@
 //!
 //! ```text
 //! polygone-fabric serve --bind 127.0.0.1:7650 --fabric maison --cpu 8 --ram-mb 8192
+//! polygone-fabric serve --bind 100.99.15.112:7650 --allow-insecure-remote
 //! polygone-fabric run --peer 127.0.0.1:7650 --kind blake3 --input "bonjour"
 //! polygone-fabric demo
 //! ```
+//!
+//! Tout bind non local exige un opt-in et reste limité aux IP privées/LAN,
+//! CGNAT Tailscale ou IPv6 ULA : ce prototype n'a ni TLS ni auth de requête.
 //!
 //! `serve` est un nœud qui exécute des tâches déterministes et signe ses
 //! résultats. `run` planifie local/distant, exécute, vérifie la signature et
@@ -17,7 +21,7 @@
 //! modèle, et la démonstration affiche la latence réellement observée.
 
 use std::collections::HashMap;
-use std::net::{SocketAddr, TcpListener};
+use std::net::{IpAddr, SocketAddr, TcpListener};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -49,6 +53,10 @@ enum Command {
     Serve {
         #[arg(long, default_value = "127.0.0.1:7650")]
         bind: String,
+        /// Autorise un bind LAN/Tailscale non chiffré et non authentifié.
+        /// Refusé sur les adresses publiques et les interfaces wildcard.
+        #[arg(long)]
+        allow_insecure_remote: bool,
         /// Identifiant du réseau local (doit correspondre au demandeur).
         #[arg(long, default_value = "local")]
         fabric: String,
@@ -105,6 +113,7 @@ fn main() -> Result<()> {
     match args.command {
         Command::Serve {
             bind,
+            allow_insecure_remote,
             fabric,
             cpu,
             ram_mb,
@@ -114,6 +123,7 @@ fn main() -> Result<()> {
             load,
         } => serve(
             &bind,
+            allow_insecure_remote,
             &fabric,
             cpu,
             ram_mb,
@@ -150,6 +160,7 @@ fn main() -> Result<()> {
 #[allow(clippy::too_many_arguments)]
 fn serve(
     bind: &str,
+    allow_insecure_remote: bool,
     fabric: &str,
     cpu: u32,
     ram_mb: u64,
@@ -180,7 +191,8 @@ fn serve(
         available: true,
     };
     let node = Arc::new(ServerNode::new(capabilities, keypair).map_err(anyhow::Error::msg)?);
-    let listener = TcpListener::bind(bind).with_context(|| format!("bind {bind}"))?;
+    let bind_addr = validate_bind_address(bind, allow_insecure_remote)?;
+    let listener = TcpListener::bind(bind_addr).with_context(|| format!("bind {bind_addr}"))?;
     println!("⬡ polygone-fabric — nœud {node_id}");
     println!(
         "  écoute {} · périmètre {} · consentement global {}",
@@ -190,6 +202,53 @@ fn serve(
     );
     println!("  tâches déterministes echo/blake3, résultats signés ML-DSA-65");
     polygone_fabric::serve(listener, node).context("boucle serveur")
+}
+
+/// Politique de bind du laboratoire : le TCP ne possède ni TLS, ni
+/// authentification des demandes, ni anti-rejeu. Le loopback est le seul
+/// choix implicite ; un réseau privé demande un opt-in explicite.
+fn validate_bind_address(bind: &str, allow_insecure_remote: bool) -> Result<SocketAddr> {
+    let address: SocketAddr = bind
+        .parse()
+        .context("adresse de bind invalide : utiliser une IP numérique et un port")?;
+    let ip = address.ip();
+
+    if ip.is_unspecified() {
+        bail!("bind wildcard refusé : choisir explicitement 127.0.0.1 ou une IP privée");
+    }
+    if ip.is_loopback() {
+        return Ok(address);
+    }
+    if !is_private_lab_address(ip) {
+        bail!("bind distant public refusé : Fabric Lab n'a ni TLS ni authentification");
+    }
+    if !allow_insecure_remote {
+        bail!(concat!(
+            "bind LAN/Tailscale refusé par défaut : ajouter ",
+            "--allow-insecure-remote uniquement sur un réseau privé de confiance"
+        ));
+    }
+
+    eprintln!(
+        "AVERTISSEMENT SÉCURITÉ : Fabric Lab écoute sur {ip} en TCP clair, sans authentification de requête ni anti-rejeu. N'exposer ni à Internet ni à un réseau non fiable."
+    );
+    Ok(address)
+}
+
+/// Plages privées utilisables pour une expérience LAN/Tailscale contrôlée.
+fn is_private_lab_address(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(address) => {
+            let octets = address.octets();
+            address.is_private()
+                // Shared address space 100.64.0.0/10, utilisé par Tailscale.
+                || (octets[0] == 100 && (octets[1] & 0xc0) == 0x40)
+        }
+        IpAddr::V6(address) => {
+            // Unique Local Address fc00::/7, adapté aux réseaux privés.
+            address.segments()[0] & 0xfe00 == 0xfc00
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -410,5 +469,48 @@ fn placement_label(placement: &Placement) -> &'static str {
         Placement::Local => "local",
         Placement::Remote { .. } => "distant",
         Placement::Refused { .. } => "refusé",
+    }
+}
+
+#[cfg(test)]
+mod bind_policy_tests {
+    use super::validate_bind_address;
+
+    #[test]
+    fn loopback_is_allowed_without_remote_opt_in() {
+        assert!(validate_bind_address("127.0.0.1:7650", false).is_ok());
+        assert!(validate_bind_address("[::1]:7650", false).is_ok());
+    }
+
+    #[test]
+    fn private_lan_requires_explicit_remote_opt_in() {
+        assert!(validate_bind_address("192.168.1.25:7650", false).is_err());
+        assert!(validate_bind_address("192.168.1.25:7650", true).is_ok());
+    }
+
+    #[test]
+    fn tailscale_shared_address_range_requires_explicit_opt_in() {
+        assert!(validate_bind_address("100.99.15.112:7650", false).is_err());
+        assert!(validate_bind_address("100.99.15.112:7650", true).is_ok());
+        assert!(validate_bind_address("100.128.0.1:7650", true).is_err());
+    }
+
+    #[test]
+    fn ipv6_unique_local_is_allowed_only_with_opt_in() {
+        assert!(validate_bind_address("[fd7a:115c:a1e0::1]:7650", false).is_err());
+        assert!(validate_bind_address("[fd7a:115c:a1e0::1]:7650", true).is_ok());
+    }
+
+    #[test]
+    fn wildcard_and_public_addresses_are_always_refused() {
+        assert!(validate_bind_address("0.0.0.0:7650", false).is_err());
+        assert!(validate_bind_address("0.0.0.0:7650", true).is_err());
+        assert!(validate_bind_address("8.8.8.8:7650", true).is_err());
+        assert!(validate_bind_address("[2001:4860:4860::8888]:7650", true).is_err());
+    }
+
+    #[test]
+    fn hostnames_are_not_accepted_as_bind_addresses() {
+        assert!(validate_bind_address("localhost:7650", false).is_err());
     }
 }

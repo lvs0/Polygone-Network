@@ -9,6 +9,11 @@ description = "Polygone gateway — HTTP API + static site + pairing"
 name = "polygone-gateway"
 path = "src/main.rs"
 
+# Worker et CLI de jobs : le binaire qu'installe une machine participante.
+[[bin]]
+name = "polygone-node"
+path = "src/bin/polygone-node.rs"
+
 [dependencies]
 polygone-core = { path = "../core" }
 # Le client expose le sous-système compute/réseau prouvé (net::borrow_compute,

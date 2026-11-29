@@ -72,7 +72,7 @@ jobs:
           key: ${{ matrix.rust_target }}
 
       - name: Build release binaries
-        run: cargo build --release --target ${{ matrix.rust_target }} -p polygone-client -p polygone-relay -p polygoned -p polygone-gateway
+        run: cargo build --release --target ${{ matrix.rust_target }} -p polygone-client -p polygone-relay -p polygoned -p polygone-gateway -p polygone-tui
 
       - name: Package tarball
         shell: bash
@@ -80,7 +80,7 @@ jobs:
           mkdir -p dist
           tar -czf "dist/polygone-${{ matrix.target }}.tar.gz" \
             -C "target/${{ matrix.rust_target }}/release" \
-            polygone polygone-relay polygoned polygone-gateway \
+            polygone polygone-relay polygoned polygone-gateway polygone-node polygone-tui \
             -C "$GITHUB_WORKSPACE" web
 
       - name: Upload binaries
@@ -88,9 +88,145 @@ jobs:
         with:
           files: dist/polygone-${{ matrix.target }}.tar.gz
 
+  windows_installer:
+    needs: prepare_release
+    name: Windows installer (lite)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@8ade135a41bc03ea155e62e844d188df1ea18608 # v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        with:
+          toolchain: stable
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          key: x86_64-pc-windows-msvc-lite
+
+      - name: Read version
+        shell: pwsh
+        run: |
+          $match = Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1
+          if (-not $match) { throw "version introuvable dans Cargo.toml" }
+          $version = $match.Matches[0].Groups[1].Value
+          "VERSION=$version" >> $env:GITHUB_ENV
+          Write-Host "VERSION=$version"
+
+      - name: Build CLI, gateway and node
+        run: cargo build --release --target x86_64-pc-windows-msvc -p polygone-client -p polygone-gateway
+
+      - name: Verify binaries
+        shell: pwsh
+        run: |
+          $targetDir = "target\x86_64-pc-windows-msvc\release"
+          foreach ($bin in @("polygone.exe", "polygone-gateway.exe", "polygone-node.exe")) {
+            $path = Join-Path $targetDir $bin
+            if (-not (Test-Path $path)) { throw "$bin absent" }
+          }
+          & "$targetDir\polygone.exe" --version
+          & "$targetDir\polygone-gateway.exe" --version
+          & "$targetDir\polygone-node.exe" --version
+
+      - name: Build unsigned installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { throw "Inno Setup 6 introuvable : $iscc" }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          & $iscc "/DMyAppVersion=$env:VERSION" installer\windows\polygone.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC a échoué avec $LASTEXITCODE" }
+
+      - name: Checksum installer
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem "dist\polygone-*-windows-x86_64.exe" | Select-Object -First 1
+          if (-not $exe) { throw "installateur .exe absent" }
+          $hash = (Get-FileHash -Algorithm SHA256 $exe.FullName).Hash.ToLowerInvariant()
+          "$hash  $($exe.Name)" | Out-File -Encoding ascii "dist\SHA256SUMS-windows-x86_64.txt"
+          Get-Content "dist\SHA256SUMS-windows-x86_64.txt"
+
+      - name: Upload installer
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          files: |
+            dist/polygone-*-windows-x86_64.exe
+            dist/SHA256SUMS-windows-x86_64.txt
+          fail_on_unmatched_files: true
+
+  macos_dmg:
+    needs: prepare_release
+    name: macOS dmg (${{ matrix.arch }})
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: aarch64
+            target: aarch64-apple-darwin
+          - arch: x86_64
+            target: x86_64-apple-darwin
+    steps:
+      - uses: actions/checkout@8ade135a41bc03ea155e62e844d188df1ea18608 # v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          key: ${{ matrix.target }}-dmg
+
+      - name: Build release binaries
+        run: cargo build --release --target ${{ matrix.target }} -p polygone-client -p polygone-relay -p polygoned -p polygone-gateway -p polygone-tui
+
+      - name: Create unsigned dmg
+        shell: bash
+        run: |
+          set -euo pipefail
+          STAGE="dist/stage-macos-${{ matrix.arch }}"
+          DMG="dist/polygone-${{ matrix.arch }}.dmg"
+          mkdir -p "$STAGE/web" dist
+          BIN="target/${{ matrix.target }}/release"
+          for name in polygone polygone-relay polygoned polygone-gateway polygone-node polygone-tui; do
+            install -m 755 "$BIN/$name" "$STAGE/$name"
+          done
+          cp -R web/. "$STAGE/web/"
+          cat > "$STAGE/install-local.sh" <<'EOF'
+          #!/bin/sh
+          set -eu
+          DEST="${POLYGONE_INSTALL_DIR:-$HOME/.local/bin}"
+          HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+          mkdir -p "$DEST"
+          for name in polygone polygone-relay polygoned polygone-gateway polygone-node polygone-tui; do
+            install -m 755 "$HERE/$name" "$DEST/$name"
+          done
+          SHARE="$HOME/.local/share/polygone"
+          mkdir -p "$SHARE/web"
+          cp -R "$HERE/web/." "$SHARE/web/"
+          echo "Polygone installé dans $DEST"
+          EOF
+          chmod 755 "$STAGE/install-local.sh"
+          hdiutil create -volname "Polygone ${{ matrix.arch }}" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
+          shasum -a 256 "$DMG" > "dist/SHA256SUMS-macos-${{ matrix.arch }}.txt"
+          cat "dist/SHA256SUMS-macos-${{ matrix.arch }}.txt"
+
+      - name: Upload dmg
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          files: |
+            dist/polygone-${{ matrix.arch }}.dmg
+            dist/SHA256SUMS-macos-${{ matrix.arch }}.txt
+          fail_on_unmatched_files: true
+
   checksums:
     name: SHA256SUMS
-    needs: release
+    needs: [release, windows_installer, macos_dmg]
     runs-on: ubuntu-latest
     steps:
       - name: Download all release assets
@@ -100,13 +236,16 @@ jobs:
           mkdir -p dist
           gh release download "$GITHUB_REF_NAME" \
             --repo "$GITHUB_REPOSITORY" \
-            --pattern 'polygone-*.tar.gz' \
+            --pattern 'polygone-*' \
             --dir dist
+          rm -f dist/SHA256SUMS
 
       - name: Generate SHA256SUMS
-        working-directory: dist
+        shell: bash
         run: |
-          sha256sum polygone-*.tar.gz > SHA256SUMS
+          shopt -s nullglob
+          cd dist
+          sha256sum polygone-*.tar.gz polygone-*.exe polygone-*.dmg > SHA256SUMS
           echo "SHA256SUMS generated:"
           cat SHA256SUMS
 

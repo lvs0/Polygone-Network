@@ -38,7 +38,7 @@
       <span class="banner__dot"></span>
       <div>
         <h1 id="compute-title">Connexion…</h1>
-        <p id="compute-sub">tâches locales réelles — exécution signée ML-DSA-65</p>
+        <p id="compute-sub">tâches locales réelles — signature ML-DSA-65 si exécuteur attaché, sinon « — »</p>
       </div>
     </div>
     <div class="banner__right">
@@ -80,8 +80,8 @@
         <li id="task-empty">aucune tâche</li>
       </ul>
       <p class="panel__hint">
-        <code>/api/v1/tasks</code> — résultats signés par l'exécuteur local ;
-        la vérification cryptographique complète se fait via la CLI.
+        <code>/api/v1/tasks</code> — résultats signés uniquement si l'exécuteur
+        local est attaché, sinon « — » ; la vérification complète se fait via la CLI.
       </p>
     </div>
   </section>

@@ -1,0 +1,100 @@
+/* ────────────────────────────────────────────────────────────────
+   Polygone — Motion Kit
+   Transposition du langage visuel « Cookie Bite » (assets partagés)
+   dans l'identité Polygone : hexagONE, ardoise, ambre.
+
+   Mêmes ressorts : drop (arrivée), fly (départ), blink (vivant),
+   nope (refus). Aucun script, aucune police, aucune requête réseau.
+   Ce fichier est additif : il ne modifie aucune couleur existante.
+   ──────────────────────────────────────────────────────────────── */
+
+@keyframes pg-drop {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) rotate(-2deg) scale(0.96);
+    filter: blur(2px);
+  }
+  to { opacity: 1; transform: none; filter: none; }
+}
+
+@keyframes pg-fly {
+  0% { opacity: 0.9; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(-26px) scale(0.55); filter: blur(3px); }
+}
+
+@keyframes pg-blink { 50% { opacity: 0; } }
+
+@keyframes pg-nope {
+  0%, to { transform: translateX(0); }
+  25% { transform: translateX(-4px); }
+  75% { transform: translateX(4px); }
+}
+
+@keyframes pg-halo {
+  0% { opacity: 0.5; transform: scale(0.88); }
+  70%, to { opacity: 0; transform: scale(1.5); }
+}
+
+/* Primitives réutilisables */
+[data-motion="drop"]  { animation: pg-drop 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+[data-motion="fly"]   { animation: pg-fly 0.42s cubic-bezier(0.5, 0, 0.75, 0) forwards; }
+[data-motion="blink"] { animation: pg-blink 1s steps(1) infinite; }
+[data-motion="nope"]  { animation: pg-nope 0.46s ease both; }
+
+/* Site public — le symbole respire, sans détourner l'attention */
+.hero__mark { position: relative; }
+.hero__mark::after {
+  content: "";
+  position: absolute;
+  inset: -10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  border-radius: 50%;
+  animation: pg-halo 2.8s ease-out infinite;
+  pointer-events: none;
+}
+
+/* État « live » : un point qui clignote, comme un témoin d'appareil */
+.badge--live::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 22%, transparent);
+  animation: pg-blink 1.4s steps(1) infinite;
+}
+
+/* Cartes produit : arrivée échelonnée, une seule fois au chargement */
+.feature { animation: pg-drop 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.features .feature:nth-child(2) { animation-delay: 60ms; }
+.features .feature:nth-child(3) { animation-delay: 120ms; }
+.features .feature:nth-child(4) { animation-delay: 180ms; }
+.features .feature:nth-child(5) { animation-delay: 240ms; }
+.features .feature:nth-child(6) { animation-delay: 300ms; }
+
+/* Portal — une miette ambre s'envole au survol d'une carte de service */
+.service-card { position: relative; }
+.service-card::after {
+  content: "";
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0;
+  pointer-events: none;
+}
+.service-card:hover::after { animation: pg-fly 0.42s cubic-bezier(0.5, 0, 0.75, 0); }
+
+/* Accessibilité : le mouvement reste un bonus, jamais une information */
+@media (prefers-reduced-motion: reduce) {
+  [data-motion],
+  .hero__mark::after,
+  .badge--live::before,
+  .feature,
+  .service-card::after { animation: none !important; }
+  .badge--live::before { opacity: 1; }
+  .feature { opacity: 1; transform: none; }
+}

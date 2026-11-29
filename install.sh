@@ -14,6 +14,8 @@ readonly CLIENT_BINARY="polygone-client"
 readonly RELAY_BINARY="polygone-relay"
 readonly DAEMON_BINARY="polygoned"
 readonly GATEWAY_BINARY="polygone-gateway"
+readonly NODE_BINARY="polygone-node"
+readonly TUI_BINARY="polygone-tui"
 readonly INSTALL_DIR="${POLYGONE_INSTALL_DIR:-$HOME/.local/bin}"
 readonly CONFIG_DIR="${POLYGONE_CONFIG_DIR:-$HOME/.config/polygone}"
 readonly DATA_DIR="${POLYGONE_DATA_DIR:-$HOME/.local/share/polygone}"
@@ -190,7 +192,7 @@ fetch_release() {
     fi
     ok "SHA256 vérifié pour $asset_name"
 
-    # Release layout: four root-level binaries plus regular files under web/.
+    # Release layout: six root-level binaries plus regular files under web/.
     if ! tar -tzf "$archive" > "$tmp_dir/archive.list"; then
         err "Archive tar.gz illisible."
         rm -rf -- "$tmp_dir"
@@ -202,7 +204,7 @@ fetch_release() {
         return 1
     fi
     local member verbose_entry relative member_count=0 valid=1
-    local has_client=0 has_relay=0 has_daemon=0 has_gateway=0
+    local has_client=0 has_relay=0 has_daemon=0 has_gateway=0 has_node=0 has_tui=0
     local has_web_dir=0 has_web_index=0 has_web_manifest=0 has_web_worker=0
     : > "$tmp_dir/archive.seen"
     while IFS= read -r member; do
@@ -217,9 +219,12 @@ fetch_release() {
             polygone-relay) has_relay=1 ;;
             polygoned) has_daemon=1 ;;
             polygone-gateway) has_gateway=1 ;;
+            polygone-node) has_node=1 ;;
+            polygone-tui) has_tui=1 ;;
             web/) has_web_dir=1 ;;
             web/*)
                 relative="${member#web/}"
+                relative="${relative%/}"
                 if [[ ! "$relative" =~ ^[A-Za-z0-9_-]+([.][A-Za-z0-9_-]+)*([/][A-Za-z0-9_-]+([.][A-Za-z0-9_-]+)*)*$ ]]; then
                     valid=0
                 fi
@@ -230,7 +235,7 @@ fetch_release() {
             *) valid=0 ;;
         esac
     done < "$tmp_dir/archive.list"
-    if [[ $member_count -lt 8 || $has_client -ne 1 || $has_relay -ne 1 || $has_daemon -ne 1 || $has_gateway -ne 1 || $has_web_dir -ne 1 || $has_web_index -ne 1 || $has_web_manifest -ne 1 || $has_web_worker -ne 1 ]]; then
+    if [[ $member_count -lt 10 || $has_client -ne 1 || $has_relay -ne 1 || $has_daemon -ne 1 || $has_gateway -ne 1 || $has_node -ne 1 || $has_tui -ne 1 || $has_web_dir -ne 1 || $has_web_index -ne 1 || $has_web_manifest -ne 1 || $has_web_worker -ne 1 ]]; then
         valid=0
     fi
 
@@ -241,9 +246,21 @@ fetch_release() {
         local member_name="${verbose_entry##* }"
         member_name="${member_name#./}"
         case "$file_type:$member_name" in
-            -:polygone|-:polygone-relay|-:polygoned|-:polygone-gateway) ;;
+            -:polygone|-:polygone-relay|-:polygoned|-:polygone-gateway|-:polygone-node|-:polygone-tui) ;;
             d:web/) ;;
-            -:web/*) ;;
+            d:web/*)
+                relative="${member_name#web/}"
+                relative="${relative%/}"
+                if [[ ! "$relative" =~ ^[A-Za-z0-9_-]+([.][A-Za-z0-9_-]+)*([/][A-Za-z0-9_-]+([.][A-Za-z0-9_-]+)*)*$ ]]; then
+                    valid=0
+                fi
+                ;;
+            -:web/*)
+                relative="${member_name#web/}"
+                if [[ ! "$relative" =~ ^[A-Za-z0-9_-]+([.][A-Za-z0-9_-]+)*([/][A-Za-z0-9_-]+([.][A-Za-z0-9_-]+)*)*$ ]]; then
+                    valid=0
+                fi
+                ;;
             *) valid=0 ;;
         esac
     done < "$tmp_dir/archive.verbose"
@@ -260,7 +277,7 @@ fetch_release() {
         rm -rf -- "$tmp_dir"
         return 1
     fi
-    for member in polygone polygone-relay polygoned polygone-gateway; do
+    for member in polygone polygone-relay polygoned polygone-gateway polygone-node polygone-tui; do
         if [[ ! -f "$extract_dir/$member" || -L "$extract_dir/$member" ]]; then
             err "Binaire manquant ou non régulier après extraction : $member"
             rm -rf -- "$tmp_dir"
@@ -299,13 +316,13 @@ build_from_source() {
     fi
 
     cd "$tmpdir/polygone"
-    log "Build des quatre binaires release..."
-    cargo build --release -p polygone-client -p polygone-relay -p polygoned -p polygone-gateway 2>&1 | tail -20 >&2
+    log "Build des six binaires release..."
+    cargo build --release -p polygone-client -p polygone-relay -p polygoned -p polygone-gateway -p polygone-tui 2>&1 | tail -20 >&2
 
     target_dir=$(cargo metadata --format-version=1 2>/dev/null | grep -o '"target_directory":"[^"]*"' | cut -d'"' -f4)
     target_dir=${target_dir:-"$tmpdir/polygone/target"}
     release_dir="$target_dir/release"
-    for bin in polygone polygone-relay polygoned polygone-gateway; do
+    for bin in polygone polygone-relay polygoned polygone-gateway polygone-node polygone-tui; do
         if [[ ! -x "$release_dir/$bin" ]]; then
             err "Binaire compilé manquant : $release_dir/$bin"
             rm -rf -- "$tmpdir"
@@ -345,7 +362,7 @@ install_binaries() {
     step "Installation dans $INSTALL_DIR..."
     [[ -d "$src_dir" ]] || die "Dossier source introuvable : $src_dir"
 
-    for bin in "$BINARY_NAME" "$RELAY_BINARY" "$DAEMON_BINARY" "$GATEWAY_BINARY"; do
+    for bin in "$BINARY_NAME" "$RELAY_BINARY" "$DAEMON_BINARY" "$GATEWAY_BINARY" "$NODE_BINARY" "$TUI_BINARY"; do
         [[ -f "$src_dir/$bin" && ! -L "$src_dir/$bin" ]] || die "Binaire requis absent ou invalide : $src_dir/$bin"
     done
     [[ -f "$src_dir/web/index.html" && ! -L "$src_dir/web/index.html" ]] || die "Ressources web absentes : $src_dir/web/index.html"
@@ -353,7 +370,7 @@ install_binaries() {
     [[ -f "$src_dir/web/sw.js" && ! -L "$src_dir/web/sw.js" ]] || die "Service worker absent."
 
     mkdir -p "$INSTALL_DIR" "$CONFIG_DIR" "$DATA_DIR" "$SHARE_DIR/web"
-    for bin in "$BINARY_NAME" "$RELAY_BINARY" "$DAEMON_BINARY" "$GATEWAY_BINARY"; do
+    for bin in "$BINARY_NAME" "$RELAY_BINARY" "$DAEMON_BINARY" "$GATEWAY_BINARY" "$NODE_BINARY" "$TUI_BINARY"; do
         install -m 0755 "$src_dir/$bin" "$INSTALL_DIR/$bin"
         ok "Installé : $bin → $INSTALL_DIR/$bin"
     done
@@ -370,7 +387,7 @@ install_binaries() {
         ok "Alias créé : $CLIENT_BINARY → $BINARY_NAME"
     fi
 
-    for bin in "$BINARY_NAME" "$CLIENT_BINARY" "$RELAY_BINARY" "$DAEMON_BINARY" "$GATEWAY_BINARY"; do
+    for bin in "$BINARY_NAME" "$CLIENT_BINARY" "$RELAY_BINARY" "$DAEMON_BINARY" "$GATEWAY_BINARY" "$NODE_BINARY" "$TUI_BINARY"; do
         if [[ -x "$INSTALL_DIR/$bin" ]]; then
             "$INSTALL_DIR/$bin" --version 2>/dev/null | head -1 | sed 's/^/  /'
         fi
@@ -476,7 +493,7 @@ uninstall_polygone() {
         ok "Service utilisateur retiré : $SERVICE_UNIT"
     fi
 
-    for bin in "$BINARY_NAME" "$CLIENT_BINARY" "$RELAY_BINARY" "$DAEMON_BINARY" "$GATEWAY_BINARY"; do
+    for bin in "$BINARY_NAME" "$CLIENT_BINARY" "$RELAY_BINARY" "$DAEMON_BINARY" "$GATEWAY_BINARY" "$NODE_BINARY" "$TUI_BINARY"; do
         if [[ -e "$INSTALL_DIR/$bin" || -L "$INSTALL_DIR/$bin" ]]; then
             rm -f -- "$INSTALL_DIR/$bin"
             removed=$((removed + 1))
@@ -537,7 +554,7 @@ verify_install() {
     step "Vérification..."
 
     local all_ok=1
-    for bin in "$BINARY_NAME" "$CLIENT_BINARY" "$RELAY_BINARY" "$DAEMON_BINARY" "$GATEWAY_BINARY"; do
+    for bin in "$BINARY_NAME" "$CLIENT_BINARY" "$RELAY_BINARY" "$DAEMON_BINARY" "$GATEWAY_BINARY" "$NODE_BINARY" "$TUI_BINARY"; do
         if "$INSTALL_DIR/$bin" --version >/dev/null 2>&1; then
             ok "$bin: OK"
         else
@@ -557,7 +574,9 @@ verify_install() {
         echo "  polygone-client — alias de compatibilité vers polygone"
         echo "  polygone-relay — relais réseau"
         echo "  polygoned      — daemon arrière-plan"
-        echo "  polygone-gateway — site + API locale (loopback uniquement)"
+        echo "  polygone-gateway — site + API locale (loopback par défaut, jeton hors local)"
+        echo "  polygone-node    — worker / CLI de jobs d'un pool privé"
+        echo "  polygone-tui     — console terminal (nœuds, pools, jobs, activité)"
         echo
         echo "Prochaines étapes :"
         echo "  1. source ~/.bashrc   (ou relancez votre terminal)"

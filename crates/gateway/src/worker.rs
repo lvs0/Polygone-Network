@@ -17,9 +17,7 @@ use std::time::Duration;
 use polygone_core::job::JobState;
 use polygone_core::task::TaskState;
 
-use crate::jobs::{
-    FailRequest, JobStore, JobStoreError, LeaseRequest, TaskOutput, TaskRequest, WorkerRequest,
-};
+use crate::jobs::{FailRequest, JobStore, JobStoreError, LeaseRequest, TaskRequest, WorkerRequest};
 
 /// Nombre de jobs examinés par passe : le magasin est déjà borné par
 /// `MAX_JOBS`, et un worker ne doit pas balayer un état qu'il n'a pas lu.
@@ -129,21 +127,17 @@ impl LocalWorker {
 
         match kind.execute(&input, max_output_bytes) {
             Ok(output) => {
-                let produced_at = crate::now_secs();
-                let record = TaskOutput {
-                    task_id: task_id.clone(),
-                    kind: kind.as_str().to_string(),
-                    output_hex: hex::encode(&output),
-                    output_len: output.len() as u64,
-                    blake3: blake3::hash(&output).to_hex().to_string(),
-                    produced_at,
-                };
-                self.store.record_output(&job_id, record).await?;
+                // La sortie voyage avec la transition : la gateway recalcule
+                // l'empreinte des octets reçus avant d'accepter le succès.
                 self.store
                     .complete_task(
                         &job_id,
                         TaskRequest {
                             task_id: task_id.clone(),
+                            worker: self.identity.clone(),
+                            output_hex: Some(hex::encode(&output)),
+                            blake3: Some(blake3::hash(&output).to_hex().to_string()),
+                            output_len: Some(output.len() as u64),
                         },
                         crate::now_secs(),
                     )
@@ -155,6 +149,7 @@ impl LocalWorker {
                         &job_id,
                         FailRequest {
                             task_id: task_id.clone(),
+                            worker: self.identity.clone(),
                             reason: error.to_string(),
                         },
                         crate::now_secs(),

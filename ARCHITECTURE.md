@@ -4,7 +4,7 @@
 > understand what we are building. This document is about how.*
 >
 > **Status 2026-11-14** : this document describes the **real** workspace
-> (**8 members**, 4 product binaries + 1 lab opt-in, including the experimental
+> (**9 members**, 6 product binaries + 1 lab opt-in, including the experimental
 > `fabric` crate). The
 > previous `src/` monolith (libp2p, HTTP
 > relay, 4-tab TUI) was archived to `archive/2026-07-src/` — it is not built,
@@ -21,7 +21,7 @@
 
 ---
 
-## 1. Workspace layout — 8 members, 4 product binaries + 1 lab
+## 1. Workspace layout — 9 members, 6 product binaries + 1 lab
 
 ```
 polygone/
@@ -113,21 +113,58 @@ polygone/
 └── .github/workflows/            ci.yml · release.yml
 ```
 
-**Reality check — re-mesuré 2026-11-22 :**
+**Reality check — LOC et tests re-mesurés 2026-11-28 :**
 
 | Crate        | Fichiers | LOC (rust) | Binaries             | Tests |
 | ------------ | -------- | ---------- | -------------------- | ----- |
-| `core` | 16 | 5082 | — (lib) | 96 |
+| `core` | 16 | 5096 | — (lib) | 96 |
 | `client` | 40 | 18439 | `polygone` | 325 |
-| `relay` | 4 | 1675 | `polygone-relay` | 29 |
-| `gateway` | 19 | 8572 | `polygone-gateway` | 115 |
-| `petals` | 12 | 3104 | — (lib) | 18 |
+| `relay` | 4 | 1675 | `polygone-relay` | 28 |
+| `gateway` | 23 | 10140 | `polygone-gateway`, `polygone-node` | 131 |
+| `petals` | 12 | 3104 | — (lib) | 19 |
 | `serverless` | 3 | 776 | — (lib) | 17 |
-| `fabric` | 8 | 3026 | `polygone-fabric` | 32 |
-| `daemon` | 17 | 11224 | `polygoned` | 133 |
+| `fabric` | 8 | 3128 | `polygone-fabric` | 32 |
+| `daemon` | 17 | 11456 | `polygoned` | 136 |
+| `tui` | 1 | 1490 | `polygone-tui` | 10 |
 | doc-tests | — | — | — | comptés dans leur crate |
-| **Total** | **119** | **51898** | **5 binaires** | **765** |
+| **Total** | **124** | **55304** | **7 binaires** | **794** |
 
+> Les tests par crate sont mesurés par `cargo test -p <membre>` ; le total est
+> celui de `cargo test --workspace --no-fail-fast -j 1` (794, 0 échec, le
+> 2026-11-28). Les LOC ci-dessus ont été re-mesurées le même jour après le
+> correctif de liaison au bail et l'alignement de véracité UI/docs.
+
+> **2026-11-24 (Portal Compute : pools et jobs réels)** :
+> `web/portal/{api,views,app}.js` relient le Portal à `/api/v1/pools` et
+> `/api/v1/jobs` — création de pool, ajout de membre, soumission `echo`/`blake3`,
+> résultats stockés, annulation confirmée. `POST /api/v1/jobs` accepte un
+> `workload_digest` absent et le dérive par BLAKE3 des octets d'entrée ;
+> `scripts/portal-jobs-smoke.sh` exerce ces corps exacts contre une gateway
+> réelle. Mesures : **783 tests, 0 échec, 30 suites** ; gateway **130**
+> (lib 96, main 3, jobs_api 5, jobs_worker 2, local_api 14, remote_compute 1,
+> remote_worker 4, serve 5).
+>
+> **2026-11-24 (Polygone TUI — console terminal)** : `tui/` ajoute le binaire
+> `polygone-tui`, console des neuf routes réelles (`daemon`, `resources`,
+> `identity`, `settings`, `usage`, `pools`, `jobs`, `events`, `network/status`) ;
+> un 503 devient « absent — code — détail », jamais un zéro ; résultats d'un job
+> et annulation confirmée d'un job non terminal. Mesures : **793 tests, 0 échec,
+> 31 suites** ; `polygone-tui` **10 tests** ; **1 482 lignes**.
+
+> **2026-11-23 (Compute Alpha : worker distant, résultat vérifié)** :
+> `crates/gateway/src/{http_client,remote}.rs` et le binaire
+> `polygone-node` (`src/bin/polygone-node.rs`, CLI de jobs) ajoutent le worker
+> d'un autre hôte ; `POST /api/v1/jobs/{id}/complete` porte la sortie et la
+> gateway **recalcule** BLAKE3 (refus `400 integrity_mismatch`) ; l'API exige
+> un jeton porteur quand `POLYGONE_GATEWAY_TOKEN` est défini, et l'écoute non
+> locale n'est acceptée qu'avec un jeton de 32 caractères minimum. Mesure du
+> jour, suite workspace complète : **777 tests, 0 échec, 30 suites**
+> (`cargo test --workspace -j 2 --no-fail-fast`) ; gateway **127** (lib 94,
+> main 3, jobs_api 4, jobs_worker 2, local_api 14, remote_compute 1,
+> remote_worker 4, serve 5). Preuve réelle :
+> `docs/proofs/P3-COMPUTE-ALPHA-2026-11-23.md` (`./scripts/compute-alpha.sh`,
+> RC=0). Limite : la Porte A n'est pas franchie sur deux hôtes **physiques**.
+>
 > **2026-11-22 (worker local, boucle fermée)** : `crates/gateway/src/worker.rs`
 > exécute réellement les tâches `echo`/`blake3` (bail, acquittement, démarrage,
 > sortie empreintée, `complete`/`fail` motivé) et

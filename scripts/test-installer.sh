@@ -17,7 +17,7 @@ export POLYGONE_INSTALL_TEST=1
 export POLYGONE_VERSION=2.0.0
 export FIXTURE="$TMP/fixture"
 
-for bin in polygone polygone-relay polygoned polygone-gateway; do
+for bin in polygone polygone-relay polygoned polygone-gateway polygone-node polygone-tui; do
   cat > "$FIXTURE/bin/$bin" <<'BIN'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -38,13 +38,15 @@ fi
 BIN
   chmod 755 "$FIXTURE/bin/$bin"
 done
+mkdir -p "$FIXTURE/web/portal"
 printf '<!doctype html><title>fixture</title>\n' > "$FIXTURE/web/index.html"
 printf '{}\n' > "$FIXTURE/web/manifest.webmanifest"
 printf 'self.addEventListener("fetch", () => {});\n' > "$FIXTURE/web/sw.js"
+printf '<!doctype html><title>nested portal fixture</title>\n' > "$FIXTURE/web/portal/index.html"
 
 make_archive() {
   local destination=$1 source_bin=$2
-  tar -czf "$destination" -C "$source_bin" polygone polygone-relay polygoned polygone-gateway \
+  tar -czf "$destination" -C "$source_bin" polygone polygone-relay polygoned polygone-gateway polygone-node polygone-tui \
     -C "$FIXTURE" web
 }
 
@@ -53,23 +55,23 @@ sha256sum "$FIXTURE/good.tar.gz" | awk '{print $1 "  polygone-linux-x86_64.tar.g
 
 printf 'unexpected\n' > "$FIXTURE/bin/unexpected"
 make_archive "$FIXTURE/extra-base.tar.gz" "$FIXTURE/bin"
-tar -czf "$FIXTURE/extra.tar.gz" -C "$FIXTURE/bin" polygone polygone-relay polygoned polygone-gateway unexpected \
+tar -czf "$FIXTURE/extra.tar.gz" -C "$FIXTURE/bin" polygone polygone-relay polygoned polygone-gateway polygone-node polygone-tui unexpected \
   -C "$FIXTURE" web
 sha256sum "$FIXTURE/extra.tar.gz" | awk '{print $1 "  polygone-linux-x86_64.tar.gz"}' > "$FIXTURE/extra.SHA256SUMS"
 rm "$FIXTURE/bin/unexpected" "$FIXTURE/extra-base.tar.gz"
 
-tar -czf "$FIXTURE/duplicate.tar.gz" -C "$FIXTURE/bin" polygone polygone polygone-relay polygoned polygone-gateway \
+tar -czf "$FIXTURE/duplicate.tar.gz" -C "$FIXTURE/bin" polygone polygone polygone-relay polygoned polygone-gateway polygone-node polygone-tui \
   -C "$FIXTURE" web
 sha256sum "$FIXTURE/duplicate.tar.gz" | awk '{print $1 "  polygone-linux-x86_64.tar.gz"}' > "$FIXTURE/duplicate.SHA256SUMS"
 
 mkdir -p "$FIXTURE/symlink/bin" "$FIXTURE/symlink/web"
 ln -s /etc/passwd "$FIXTURE/symlink/bin/polygone"
-for bin in polygone-relay polygoned polygone-gateway; do cp "$FIXTURE/bin/$bin" "$FIXTURE/symlink/bin/"; done
+for bin in polygone-relay polygoned polygone-gateway polygone-node polygone-tui; do cp "$FIXTURE/bin/$bin" "$FIXTURE/symlink/bin/"; done
 cp -a "$FIXTURE/web/." "$FIXTURE/symlink/web/"
 tar -czf "$FIXTURE/symlink.tar.gz" -C "$FIXTURE/symlink" bin/polygone bin/polygone-relay bin/polygoned bin/polygone-gateway web
 # Rename archive entries to the required root-level binaries; the symlink is
 # kept at the root so the tar type verifier must reject it before extraction.
-tar -czf "$FIXTURE/symlink.tar.gz" -C "$FIXTURE/symlink/bin" polygone polygone-relay polygoned polygone-gateway \
+tar -czf "$FIXTURE/symlink.tar.gz" -C "$FIXTURE/symlink/bin" polygone polygone-relay polygoned polygone-gateway polygone-node polygone-tui \
   -C "$FIXTURE/symlink" web
 sha256sum "$FIXTURE/symlink.tar.gz" | awk '{print $1 "  polygone-linux-x86_64.tar.gz"}' > "$FIXTURE/symlink.SHA256SUMS"
 
@@ -115,7 +117,7 @@ printf '%s\n' "$@" > "$FAKE_GIT_LOG"
 destination=""
 for argument in "$@"; do destination="$argument"; done
 mkdir -p "$destination/target/release" "$destination/web"
-for bin in polygone polygone-relay polygoned polygone-gateway; do
+for bin in polygone polygone-relay polygoned polygone-gateway polygone-node polygone-tui; do
   cat > "$destination/target/release/$bin" <<'BIN'
 #!/usr/bin/env bash
 [[ "${1:-}" == "--version" ]] && echo "${0##*/} 0.0.0-build-test"
@@ -152,8 +154,9 @@ version_ge "1.85.0" "1.85.0"
 
 # Success: command substitution must capture only the extracted directory path.
 release_dir="$(fetch_release linux-x86_64 latest)"
-[[ -d "$release_dir" && -x "$release_dir/polygone" && -x "$release_dir/polygone-relay" && -x "$release_dir/polygoned" && -x "$release_dir/polygone-gateway" ]]
+[[ -d "$release_dir" && -x "$release_dir/polygone" && -x "$release_dir/polygone-relay" && -x "$release_dir/polygoned" && -x "$release_dir/polygone-gateway" && -x "$release_dir/polygone-node" && -x "$release_dir/polygone-tui" ]]
 [[ -f "$release_dir/web/index.html" && -f "$release_dir/web/manifest.webmanifest" && -f "$release_dir/web/sw.js" ]]
+[[ -f "$release_dir/web/portal/index.html" ]]
 [[ "$release_dir" == "$TMP/tmp"/polygone-release.*/extract ]]
 install_binaries "$release_dir"
 
@@ -179,6 +182,8 @@ eval "$ORIGINAL_BUILD_FROM_SOURCE"
 [[ -x "$POLYGONE_INSTALL_DIR/polygone-relay" ]]
 [[ -x "$POLYGONE_INSTALL_DIR/polygoned" ]]
 [[ -x "$POLYGONE_INSTALL_DIR/polygone-gateway" ]]
+[[ -x "$POLYGONE_INSTALL_DIR/polygone-node" ]]
+[[ -x "$POLYGONE_INSTALL_DIR/polygone-tui" ]]
 [[ -f "$POLYGONE_SHARE_DIR/web/index.html" ]]
 [[ -f "$POLYGONE_SHARE_DIR/web/manifest.webmanifest" ]]
 [[ -f "$POLYGONE_SHARE_DIR/web/sw.js" ]]
@@ -191,7 +196,7 @@ verify_install >/dev/null
 # Source fallback must return a live path, use the exact v-prefixed tag, and
 # remain available until install_binaries has copied the files.
 build_dir="$(build_from_source)"
-[[ -x "$build_dir/polygone" && -x "$build_dir/polygone-relay" && -x "$build_dir/polygoned" && -x "$build_dir/polygone-gateway" ]]
+[[ -x "$build_dir/polygone" && -x "$build_dir/polygone-relay" && -x "$build_dir/polygoned" && -x "$build_dir/polygone-gateway" && -x "$build_dir/polygone-node" && -x "$build_dir/polygone-tui" ]]
 [[ -f "$build_dir/web/index.html" && -f "$build_dir/web/manifest.webmanifest" && -f "$build_dir/web/sw.js" ]]
 grep -Fxq -- '--branch' "$FAKE_GIT_LOG"
 grep -Fxq 'v2.0.0' "$FAKE_GIT_LOG"
@@ -231,7 +236,7 @@ mkdir -p "$(dirname "$SERVICE_UNIT")" "$POLYGONE_DATA_DIR"
 printf 'unit\n' > "$SERVICE_UNIT"
 printf 'identity\n' > "$POLYGONE_DATA_DIR/identity.json"
 uninstall_polygone 0 >/dev/null 2>&1
-for bin in polygone polygone-client polygone-relay polygoned polygone-gateway; do
+for bin in polygone polygone-client polygone-relay polygoned polygone-gateway polygone-node polygone-tui; do
   [[ ! -e "$POLYGONE_INSTALL_DIR/$bin" && ! -L "$POLYGONE_INSTALL_DIR/$bin" ]]
 done
 [[ ! -e "$SERVICE_UNIT" ]]
@@ -275,4 +280,4 @@ if (main --option-inconnue) >/dev/null 2>&1; then
   exit 1
 fi
 
-echo "installer smoke: SHA256 fail-closed, four binaries + web bundle, archive path/type/duplicate allowlist, source fallback, daemon config, compatibility alias, temp cleanup, idempotent PATH, uninstall with/without --purge, zero HOME residue: PASS"
+echo "installer smoke: SHA256 fail-closed, six binaries + web bundle, archive path/type/duplicate allowlist, source fallback, daemon config, compatibility alias, temp cleanup, idempotent PATH, uninstall with/without --purge, zero HOME residue: PASS"

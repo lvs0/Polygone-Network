@@ -3,11 +3,12 @@
    Lit et écrit les routes réelles de la gateway :
      POST /api/v1/tasks            → création (echo, blake3)
      GET  /api/v1/tasks?limit=     → liste réelle, paginée
-     GET  /api/v1/tasks/:id        → détail + résultat signé
-     POST /api/v1/tasks/:id/cancel → annulation
-   Un résultat n'est affiché que s'il existe vraiment dans la réponse ;
-   la signature est montrée (producteur, empreinte), pas vérifiée dans le
-   navigateur — la vérification ML-DSA-65 complète reste à la CLI.
+      GET  /api/v1/tasks/:id        → détail + résultat, signé si exécuteur attaché
+      POST /api/v1/tasks/:id/cancel → annulation
+    Un résultat n'est affiché que s'il existe vraiment dans la réponse ;
+    la signature est montrée (producteur, empreinte) quand elle est présente,
+    sinon « — ». Elle n'est pas vérifiée dans le navigateur — la vérification
+    ML-DSA-65 complète reste à la CLI.
    ────────────────────────────────────────────────────────────────── */
 
 (() => {

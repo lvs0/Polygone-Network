@@ -1,5 +1,10 @@
 # ROADMAP — de l'état réel au produit montrable
 
+> **SUPERSEDED le 2026-11-21.** L'ordre de construction, la portée Must/Should/
+> Later/Won't et les portes de sortie sont fixés par
+> `docs/POLYGONE_PRODUCT_RESET.md` §9–§11. Ce document reste comme historique
+> technique des étapes P0–P4.
+>
 > Pas de calendrier fictif. Chaque étape a une **sortie vérifiable**. Une étape
 > ne commence pas avant que la précédente ait sa preuve. Les identifiants
 > (`P0.1`) servent à l'orchestrateur et aux commits.

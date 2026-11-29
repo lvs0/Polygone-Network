@@ -173,9 +173,10 @@ exigent une signature ML-DSA-65 vérifiée contre la clé **épinglée à
 l'appairage** ; le corps ne peut pas choisir sa propre clé. Un jeton
 d'appairage est à usage unique, TTL 300 s, 256 bits.
 
-**Modèle de menace de cette surface** : loopback uniquement, pas de TLS, CORS
-permissif. Un processus local peut lire le trafic. Ne pas exposer cette
-gateway sur une interface publique en l'état.
+**Modèle de menace de cette surface** : loopback par défaut ; une adresse non
+locale exige `POLYGONE_GATEWAY_TOKEN` (32 caractères minimum). Pas de TLS, CORS
+permissif. Un jeton sur HTTP clair reste exposé sur un réseau non fiable. Ne pas
+exposer cette gateway sur une interface publique en l'état.
 
 ### 2.1 Tâches — cycle de vie (`beta`)
 
@@ -528,19 +529,24 @@ le runner de nœud et le transfert d'artefacts ne sont pas encore branchés.
 | POST | `/api/v1/jobs/{id}/lease` | `{worker, task_id, ttl_seconds?}` | `200 {job}` |
 | POST | `/api/v1/jobs/{id}/ack` | `{worker}` | `200 {job}` |
 | POST | `/api/v1/jobs/{id}/start` | `{}` | `200 {job}` |
-| POST | `/api/v1/jobs/{id}/complete` | `{task_id}` | `200 {job}` |
-| POST | `/api/v1/jobs/{id}/fail` | `{task_id, reason}` | `200 {job}` |
+| POST | `/api/v1/jobs/{id}/complete` | `{task_id, worker}` ou `{task_id, worker, output_hex, blake3, output_len}` | `200 {job}` |
+| POST | `/api/v1/jobs/{id}/fail` | `{task_id, worker, reason}` | `200 {job}` |
 | GET | `/api/v1/jobs/{id}/results` | — | `200 {job_id, results[]}` |
 
 **Corps de soumission** — champ inconnu refusé :
 
 ```json
 { "pool_id": "pool_…", "owner": "owner-node", "name": "sample batch",
-  "workload_digest": "<64 hex>", "task_count": 4, "kind": "echo",
+  "task_count": 4, "kind": "echo",
   "input_hex": "68656c6c6f", "deadline_in_seconds": 600, "max_attempts": 2,
   "output_paths": ["out/result.txt"], "max_output_bytes": 65536,
   "allow_network": false, "allow_filesystem_write": false }
 ```
+
+`workload_digest` est **facultatif**. Fourni (64 hex), il est validé et lié à
+la spec ; absent, la gateway le dérive des octets d'entrée par BLAKE3. Un
+client de famille déterministe — le Portal notamment — n'a donc jamais à
+annoncer une empreinte qu'il n'a pas calculée.
 
 **Règles tenues par le modèle `polygone_core::job`**
 
@@ -576,17 +582,86 @@ relue par `GET /api/v1/jobs/{id}/results` (`output_hex`, `output_len`,
 `blake3`, `produced_at`). `POLYGONE_GATEWAY_WORKER=0` désactive ce worker quand
 seuls d'autres hôtes doivent exécuter.
 
-**Limites assumées** : un seul worker local, une tâche à la fois par job ; pas
-de worker daemon sur un autre hôte, pas de transport d'artefact, pas de
-sélection de worker par capacité, pas d'accès depuis un autre hôte (la gateway
-reste en loopback).
+### 2.8 Résultat vérifié et worker distant (`alpha`, livré le 2026-11-23)
+
+Complète §2.7 : la sortie d'une tâche voyage **avec** sa transition, et une
+gateway peut être jointe par un worker d'un autre hôte.
+
+**`POST /api/v1/jobs/{id}/complete` avec sortie**
+
+```json
+{ "task_id": "task_…", "worker": "node-a", "output_hex": "68656c6c6f",
+  "blake3": "<64 hex>", "output_len": 5 }
+```
+
+`worker` doit être celui du bail actif pour cette tâche ; un appel d'un autre
+worker est refusé `409 invalid_transition`, sans écriture d'état. Ce contrôle
+lie la transition au locataire du bail, il ne remplace pas une signature du
+résultat ni l'authentification par jeton du plan de contrôle.
+
+La gateway **recalcule** BLAKE3 sur les octets reçus. Sont refusés `400
+integrity_mismatch`, sans aucune écriture d'état :
+
+- une empreinte ou une longueur annoncée sans `output_hex` ;
+- un `output_hex` non hexadécimal ;
+- des octets au-delà de `constraints.permissions.max_output_bytes` de la tâche ;
+- une empreinte différente de celle recalculée ;
+- une `output_len` différente de la longueur reçue.
+
+Sans `output_hex`, la route garde son comportement §2.7 (transition seule). Un
+checksum prouve que l'artefact reçu est celui transféré ; il ne prouve pas la
+**correction** du calcul (cela demanderait une exécution de référence ou
+répliquée, non implémentée).
+
+**Authentification et écoute**
+
+- `POLYGONE_GATEWAY_TOKEN` défini → toute route `/api/v1/*` exige
+  `Authorization: Bearer <jeton>`, sinon `401 api_token_required`. Le site
+  statique et `/healthz` restent lisibles.
+- Une écoute **non locale** n'est acceptée qu'avec un jeton de 32 caractères
+  minimum ; sans jeton, la gateway refuse de lier autre chose que la boucle
+  locale. Il n'y a pas de TLS : la confidentialité du transport repose sur le
+  réseau de confiance (tailnet, LAN privé), pas sur HTTP.
+- Comparaison du jeton à longueur constante ; le jeton n'apparaît dans aucun
+  journal (le `Debug` du client le masque).
+
+**Worker distant** — `crates/gateway/src/remote.rs`, binaire `polygone-node` :
+
+```bash
+polygone-node worker --gateway http://HOTE:8088 --token JETON --name cue-sandbox
+```
+
+Il interroge `GET /api/v1/jobs`, prend le bail d'une tâche encore `published`,
+l'acquitte, la démarre, exécute la famille déterministe avec ses propres
+ressources, puis appelle `complete` avec la sortie et son empreinte. Un échec
+d'exécution est rapporté par `fail` avec son motif : une tâche ne reste jamais
+`running` parce que le client se tait.
+
+**CLI de jobs** (même binaire) : `pool-create`, `pool-list`, `pool-add-member`,
+`submit`, `status`, `wait`, `result`. `result` recalcule localement chaque
+empreinte et sort en 1 si une sortie ne correspond pas.
+
+**Limites assumées** : un seul bail actif par job, une tâche à la fois ; pas de
+sélection de worker par capacité ; pas de transport d'artefact binaire (les
+sorties sont bornées par le contrat de sortie et transportées en hexadécimal) ;
+pas de TLS ; pas d'isolation d'exécution pour du code arbitraire — les familles
+exécutées sont `echo` et `blake3`, sans E/S ni shell.
 
 **Tests** : 19 dans `crates/core/src/job.rs` (cycle, transitions, bail, retries,
 contrat de sortie, digest, JSON), 5 dans `crates/gateway/src/jobs.rs`
 (persistance, pool, bail expiré, refus), 4 dans `crates/gateway/tests/jobs_api.rs`
 (parcours HTTP complet, 404, traversée, double bail), 2 dans
 `crates/gateway/tests/jobs_worker.rs` (job exécuté jusqu'à `succeeded` avec une
-sortie par tâche, 404 des résultats d'un job inconnu).
+sortie par tâche, 404 des résultats d'un job inconnu), 4 dans
+`crates/gateway/tests/remote_worker.rs` (worker distant jusqu'au résultat
+vérifié et à l'historique nommant le worker, empreinte fausse refusée sans
+succès, API sans jeton 401, jeton erroné 401), et 5 dans
+`crates/gateway/src/http_client.rs` + `remote.rs` (parsing d'adresse, refus de
+`https`, réponse tronquée, ordre stable des tâches).
+
+**Preuve réelle** : `docs/proofs/P3-COMPUTE-ALPHA-2026-11-23.md` —
+`./scripts/compute-alpha.sh` : gateway réelle, worker dans un processus séparé,
+pools/jobs par HTTP authentifié, 4 tâches, 4 empreintes recalculées.
 
 ## 3. Relais TCP — handshake et trames (`stable` pour le handshake v1)
 

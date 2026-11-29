@@ -2,8 +2,8 @@
 # ═══════════════════════════════════════════════════════════════════════
 #  forensic-zero-log.sh — prouve que « l'information n'existe pas »
 #
-#  Rejoue une session complète (HELLO → fragments → forward) contre un
-#  VRAI relay, puis démontre qu'aucune trace ne subsiste :
+#  Rejoue une session complète (HELLO legacy → fragments → forward) contre un
+#  VRAI relay en mode compatibilité, puis démontre qu'aucune trace ne subsiste :
 #    1. le relay ne possède aucun fichier sur disque (stateless);
 #    2. après la déconnexion, sa mémoire est vide (il n'a rien stocké);
 #    3. les fragments ne sont PAS rejouables : un pair déconnecté ne
@@ -26,12 +26,12 @@ TMP="$(mktemp -d)"
 trap 'kill ${RELAY_PID:-} 2>/dev/null || true; rm -rf "$TMP"' EXIT
 
 echo "⬡ FORENSIC ZERO-LOG — la preuve que rien ne persiste"
-echo "   relay : $RELAY_BIN (port $PORT)"
+echo "   relay : $RELAY_BIN (port $PORT, --allow-insecure-hello)"
 
 # ── 1. Le relay ne possède AUCUN fichier au démarrage ─────────────────────
 RELAY_WORKDIR="$TMP/relay-cwd"
 mkdir -p "$RELAY_WORKDIR"
-( cd "$RELAY_WORKDIR" && exec "$OLDPWD/$RELAY_BIN" --port "$PORT" >"$TMP/relay.log" 2>&1 ) &
+( cd "$RELAY_WORKDIR" && exec "$OLDPWD/$RELAY_BIN" --port "$PORT" --allow-insecure-hello >"$TMP/relay.log" 2>&1 ) &
 RELAY_PID=$!
 sleep 0.5
 

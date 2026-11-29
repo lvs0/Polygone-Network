@@ -93,8 +93,11 @@ pub struct CreateJobRequest {
     pub pool_id: String,
     pub owner: String,
     pub name: String,
-    /// Digest BLAKE3 de la charge immuable (64 hex).
-    pub workload_digest: String,
+    /// Digest BLAKE3 de la charge immuable (64 hex). Facultatif : quand il est
+    /// absent, la gateway le dérive des octets d'entrée, pour qu'un client qui
+    /// soumet une famille déterministe n'ait pas à recalculer le digest.
+    #[serde(default)]
+    pub workload_digest: Option<String>,
     #[serde(default = "one")]
     pub task_count: usize,
     pub kind: String,
@@ -131,6 +134,12 @@ impl CreateJobRequest {
         })?;
         let input = hex::decode(&self.input_hex)
             .map_err(|_| JobStoreError::Invalid("input_hex n'est pas de l'hexadécimal".into()))?;
+        // Le digest identifie la charge épinglée. Fourni, il est validé par
+        // `JobSpec::validate` ; absent, il est dérivé des octets réellement
+        // soumis — jamais d'un nom de job mutable.
+        let workload_digest = self
+            .workload_digest
+            .unwrap_or_else(|| blake3::hash(&input).to_hex().to_string());
         if self.task_count == 0 || self.task_count > polygone_core::job::MAX_JOB_TASKS {
             return Err(JobStoreError::Invalid("task_count hors bornes".into()));
         }
@@ -174,7 +183,7 @@ impl CreateJobRequest {
             pool_id,
             owner: self.owner,
             name: self.name,
-            workload_digest: self.workload_digest,
+            workload_digest,
             tasks,
             retry: RetryPolicy {
                 max_attempts: self.max_attempts,
@@ -207,10 +216,39 @@ pub struct WorkerRequest {
 }
 
 /// Corps de `POST /api/v1/jobs/{id}/complete`.
+///
+/// Un worker distant joint sa sortie au même appel que la transition : la
+/// gateway ne peut donc pas enregistrer un succès sans les octets qui le
+/// justifient. `worker` doit être celui du bail actif : un client qui ne détient
+/// pas le bail ne peut pas terminer la tâche. `blake3` et `output_len` sont
+/// **annoncés** par le worker et ne sont jamais crus sur parole : l'empreinte
+/// est recalculée sur les octets reçus, et tout écart est refusé avant la
+/// transition. Ce contrôle ne remplace pas une signature du résultat : le jeton
+/// d'API reste la frontière d'autorité du plan de contrôle.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TaskRequest {
     pub task_id: String,
+    pub worker: String,
+    #[serde(default)]
+    pub output_hex: Option<String>,
+    #[serde(default)]
+    pub blake3: Option<String>,
+    #[serde(default)]
+    pub output_len: Option<u64>,
+}
+
+impl TaskRequest {
+    /// Transition sans sortie : le worker n'a aucun octet à transmettre.
+    pub fn for_task(task_id: impl Into<String>, worker: impl Into<String>) -> Self {
+        Self {
+            task_id: task_id.into(),
+            worker: worker.into(),
+            output_hex: None,
+            blake3: None,
+            output_len: None,
+        }
+    }
 }
 
 /// Corps de `POST /api/v1/jobs/{id}/fail`.
@@ -218,6 +256,7 @@ pub struct TaskRequest {
 #[serde(deny_unknown_fields)]
 pub struct FailRequest {
     pub task_id: String,
+    pub worker: String,
     pub reason: String,
 }
 
@@ -227,6 +266,9 @@ pub enum JobStoreError {
     Invalid(String),
     NotFound(String),
     Conflict(String),
+    /// Sortie refusée : empreinte recalculée différente, longueur incohérente
+    /// ou octets au-delà du contrat. Rien n'est enregistré dans ce cas.
+    Integrity(String),
     Full,
     Persistence(String),
 }
@@ -237,6 +279,7 @@ impl std::fmt::Display for JobStoreError {
             Self::Invalid(message) => write!(formatter, "{message}"),
             Self::NotFound(what) => write!(formatter, "{what} inconnu"),
             Self::Conflict(message) => write!(formatter, "{message}"),
+            Self::Integrity(message) => write!(formatter, "intégrité refusée : {message}"),
             Self::Full => formatter.write_str("limite atteinte"),
             Self::Persistence(message) => write!(formatter, "persistance impossible : {message}"),
         }
@@ -617,15 +660,66 @@ impl JobStore {
         self.transition(job_id, now, |job| job.start(now)).await
     }
 
+    /// Vérifie que l'appelant est le worker du bail actif pour cette tâche.
+    ///
+    /// Ce contrôle lie la transition au locataire désigné par la gateway. Il ne
+    /// remplace pas une signature ML-DSA du résultat : le jeton d'API reste la
+    /// frontière d'autorité du plan de contrôle.
+    fn ensure_leased_worker(
+        job: &polygone_core::job::JobRecord,
+        worker: &str,
+        task_id: &str,
+        now: u64,
+    ) -> Result<(), JobError> {
+        let lease = job.active_lease.as_ref().ok_or(JobError::NoActiveLease)?;
+        if lease.worker != worker {
+            return Err(JobError::LeaseWorkerMismatch {
+                expected: lease.worker.clone(),
+                got: worker.to_string(),
+            });
+        }
+        if lease.task_id.as_str() != task_id {
+            return Err(JobError::UnknownTask(task_id.to_string()));
+        }
+        if lease.is_expired(now) {
+            return Err(JobError::LeaseExpired);
+        }
+        Ok(())
+    }
+
+    /// Termine une tâche, avec ou sans sortie.
+    ///
+    /// Une sortie joignable à l'appel est vérifiée **puis** enregistrée dans la
+    /// même opération que la transition : un job `succeeded` a donc toujours
+    /// des octets dont l'empreinte a été recalculée ici, pas sur la parole du
+    /// worker. Le worker doit en plus être le locataire du bail actif.
     pub async fn complete_task(
         &self,
         job_id: &str,
         request: TaskRequest,
         now: u64,
     ) -> Result<JobRecord, JobStoreError> {
-        let job = self
-            .transition(job_id, now, |job| job.complete_task(&request.task_id, now))
-            .await?;
+        let mut inner = self.inner.lock().await;
+        let mut job = inner
+            .jobs
+            .get(job_id)
+            .cloned()
+            .ok_or_else(|| JobStoreError::NotFound("job".into()))?;
+        Self::ensure_leased_worker(&job, &request.worker, &request.task_id, now)
+            .map_err(JobStoreError::from)?;
+        let output = Self::verify_task_output(&job, &request, now)?;
+        job.complete_task(&request.task_id, now)?;
+        inner.jobs.insert(job_id.to_string(), job.clone());
+        if let Some(output) = &output {
+            inner
+                .outputs
+                .entry(job_id.to_string())
+                .or_default()
+                .insert(output.task_id.clone(), output.clone());
+        }
+        if let Err(error) = persist_inner(&inner) {
+            return Err(JobStoreError::Persistence(error));
+        }
         self.emit(
             "job_task_succeeded",
             serde_json::json!({
@@ -634,6 +728,17 @@ impl JobStore {
                 "state": job.state.as_str(),
             }),
         );
+        if let Some(output) = output {
+            self.emit(
+                "job_task_output",
+                serde_json::json!({
+                    "id": job_id,
+                    "task_id": output.task_id,
+                    "blake3": output.blake3,
+                    "output_len": output.output_len,
+                }),
+            );
+        }
         Ok(job)
     }
 
@@ -645,6 +750,7 @@ impl JobStore {
     ) -> Result<JobRecord, JobStoreError> {
         let job = self
             .transition(job_id, now, |job| {
+                Self::ensure_leased_worker(job, &request.worker, &request.task_id, now)?;
                 job.fail_task(&request.task_id, &request.reason, now)
             })
             .await?;
@@ -657,6 +763,69 @@ impl JobStore {
             }),
         );
         Ok(job)
+    }
+
+    /// Vérifie la sortie annoncée par un worker, ou refuse.
+    ///
+    /// Trois refus nommés, tous fail-closed : une empreinte sans octets, des
+    /// octets au-delà du contrat de sortie de la tâche, et un écart entre
+    /// l'empreinte annoncée et celle recalculée sur le fil.
+    fn verify_task_output(
+        job: &polygone_core::job::JobRecord,
+        request: &TaskRequest,
+        now: u64,
+    ) -> Result<Option<TaskOutput>, JobStoreError> {
+        let Some(hex_output) = request.output_hex.as_deref() else {
+            if request.blake3.is_some() || request.output_len.is_some() {
+                return Err(JobStoreError::Integrity(
+                    "empreinte ou longueur annoncée sans octets de sortie".into(),
+                ));
+            }
+            return Ok(None);
+        };
+        let task = job
+            .spec
+            .tasks
+            .iter()
+            .find(|task| task.id.as_str() == request.task_id)
+            .ok_or_else(|| {
+                JobStoreError::Invalid(format!("tâche {} absente de la spec", request.task_id))
+            })?;
+        let bytes = hex::decode(hex_output).map_err(|_| {
+            JobStoreError::Integrity("output_hex n'est pas de l'hexadécimal".into())
+        })?;
+        let max = task.constraints.permissions.max_output_bytes;
+        if bytes.len() as u64 > max {
+            return Err(JobStoreError::Integrity(format!(
+                "sortie de {} octets au-delà du contrat ({max})",
+                bytes.len()
+            )));
+        }
+        let claimed = request.blake3.as_deref().ok_or_else(|| {
+            JobStoreError::Integrity("empreinte BLAKE3 absente : rien à vérifier".into())
+        })?;
+        let computed = blake3::hash(&bytes).to_hex().to_string();
+        if !claimed.eq_ignore_ascii_case(&computed) {
+            return Err(JobStoreError::Integrity(format!(
+                "empreinte annoncée {claimed} ≠ empreinte recalculée {computed}"
+            )));
+        }
+        if let Some(declared) = request.output_len
+            && declared != bytes.len() as u64
+        {
+            return Err(JobStoreError::Integrity(format!(
+                "longueur annoncée {declared} ≠ longueur reçue {}",
+                bytes.len()
+            )));
+        }
+        Ok(Some(TaskOutput {
+            task_id: request.task_id.clone(),
+            kind: task.kind.as_str().to_string(),
+            output_hex: hex::encode(&bytes),
+            output_len: bytes.len() as u64,
+            blake3: computed,
+            produced_at: now,
+        }))
     }
 
     async fn transition<F>(
@@ -829,7 +998,7 @@ mod tests {
             pool_id: pool.to_string(),
             owner: "owner-node".to_string(),
             name: "sample".to_string(),
-            workload_digest: "ab".repeat(32),
+            workload_digest: Some("ab".repeat(32)),
             task_count: 2,
             kind: "echo".to_string(),
             input_hex: hex::encode(b"hello"),
@@ -844,6 +1013,31 @@ mod tests {
             allow_network: false,
             allow_filesystem_write: false,
         }
+    }
+
+    #[tokio::test]
+    async fn an_absent_workload_digest_is_derived_from_the_input_bytes() {
+        let store = JobStore::new(None);
+        let pool = store.create_pool(pool_request(), NOW).await.unwrap();
+        let mut request = job_request(pool.id.as_str());
+        request.workload_digest = None;
+        request.input_hex = hex::encode(b"polygone");
+        let job = store.create_job(request, NOW).await.unwrap();
+        assert_eq!(
+            job.spec.workload_digest,
+            blake3::hash(b"polygone").to_hex().to_string()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_provided_workload_digest_is_still_validated() {
+        let store = JobStore::new(None);
+        let pool = store.create_pool(pool_request(), NOW).await.unwrap();
+        let mut request = job_request(pool.id.as_str());
+        request.workload_digest = Some("not-a-digest".to_string());
+        let error = store.create_job(request, NOW).await.unwrap_err();
+        assert!(matches!(error, JobStoreError::Invalid(_)), "{error:?}");
+        assert!(store.list_jobs(10, 0).await.is_empty());
     }
 
     #[tokio::test]
@@ -897,15 +1091,72 @@ mod tests {
         let done = store
             .complete_task(
                 job.spec.id.as_str(),
-                TaskRequest {
-                    task_id: first_task,
-                },
+                TaskRequest::for_task(first_task, "node-a"),
                 NOW + 3,
             )
             .await
             .unwrap();
         // Le lot n'est pas terminé : il revient en file, une tâche réussie.
         assert_eq!(done.state.as_str(), "queued");
+        assert_eq!(done.tasks_succeeded(), (1, 2));
+    }
+
+    #[tokio::test]
+    async fn completion_requires_the_leased_worker() {
+        let store = JobStore::new(None);
+        let pool = store.create_pool(pool_request(), NOW).await.unwrap();
+        let job = store
+            .create_job(job_request(pool.id.as_str()), NOW)
+            .await
+            .unwrap();
+        let task = job.task_states.keys().next().unwrap().clone();
+        store
+            .lease(
+                job.spec.id.as_str(),
+                LeaseRequest {
+                    worker: "node-a".into(),
+                    task_id: task.clone(),
+                    ttl_seconds: 60,
+                },
+                NOW,
+            )
+            .await
+            .unwrap();
+        store
+            .acknowledge(
+                job.spec.id.as_str(),
+                WorkerRequest {
+                    worker: "node-a".into(),
+                },
+                NOW + 1,
+            )
+            .await
+            .unwrap();
+        store
+            .start_job(job.spec.id.as_str(), NOW + 2)
+            .await
+            .unwrap();
+
+        let forged = store
+            .complete_task(
+                job.spec.id.as_str(),
+                TaskRequest::for_task(task.clone(), "node-b"),
+                NOW + 3,
+            )
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(forged, JobStoreError::Conflict(_)),
+            "un worker sans bail doit être refusé : {forged}"
+        );
+        let done = store
+            .complete_task(
+                job.spec.id.as_str(),
+                TaskRequest::for_task(task, "node-a"),
+                NOW + 3,
+            )
+            .await
+            .unwrap();
         assert_eq!(done.tasks_succeeded(), (1, 2));
     }
 

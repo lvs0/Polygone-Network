@@ -1,193 +1,222 @@
 # ⬡ Polygone
 
-**Un réseau de transit éphémère post-quantique, écrit en Rust.**
+**La confidentialité et le calcul, sans plateforme au milieu.**
 
-Un message est chiffré (ML-KEM-1024 + AES-256-GCM), découpé en fragments (Shamir 4-of-7), routé par un relais qui ne voit que du routage, puis reconstruit et déchiffré par le destinataire. **Rien n'est persisté :** le relais ne stocke rien, les fragments meurent.
+Polygone est un produit local-first : une identité sur votre machine, un transport
+chiffré entre pairs, des ressources mesurées que vous choisissez de partager, et des
+services qui s'exécutent sans compte cloud obligatoire.
 
-Crypto : ML-KEM-1024 (FIPS 203) · ML-DSA-65 (FIPS 204) · AES-256-GCM · BLAKE3 · Shamir 4-of-7.
-Version : **v2.0.0** · Licence : **AGPL-3.0** · Pas de compte, pas de télémétrie.
+Version **2.2.0-beta.1** · Licence **AGPL-3.0-or-later** · Pas de compte · Pas de télémétrie · Pas de jeton.
+
+> **Bêta locale, pas release publiée.** Le paquet Linux x86_64 est construit et vérifié localement. L'exécution Compute sur un second hôte physique reste une porte ouverte ; le périmètre exact et les limites sont décrits dans [`BETA.md`](BETA.md).
 
 ---
 
-## Installation
+## Ce qui existe réellement
+
+| Service | État | Ce que cela veut dire |
+|---|---|---|
+| **Messages** | `live` | Envoi/réception chiffrés ML-KEM-1024 + AES-256-GCM, fragments Shamir 4-sur-7, relais aveugle, TTL. En CLI. |
+| **Drive** | `live` | Transfert de fichiers fragmenté et chiffré, intégrité BLAKE3. En CLI ; pas d'upload depuis le Portal. |
+| **Hide** | `live` | Proxy SOCKS5 local vers un nœud de sortie, à travers le relais. **Un saut réel**, pas un réseau multi-hop anonyme. |
+| **Compute** | `live` | Pool privé : réservation CPU/RAM/GPU/stockage, tâches `echo`/`blake3`. Un `polygone-node` sur un autre hôte exécute les tâches et renvoie la sortie ; la gateway recalcule son empreinte BLAKE3 et exige le worker titulaire du bail. La signature ML-DSA-65 n'existe que pour les tâches avec exécuteur local attaché. Pas encore prouvé sur deux hôtes physiques. |
+| **Polygone Portal** | `live` | Interface locale de référence : accueil, favoris, services, paramètres, réseau, activité, compute. Branchée sur les routes réelles. |
+| **Petals · IA locale** | `partiel` | Inférence via Ollama local, sans cloud ni crédit. L'inférence distribuée n'est pas branchée. |
+| **Serverless** | `partiel` | Spécification de quorum et découpage présents ; le dispatch réel vers des nœuds distincts n'est pas prouvé. |
+| **Mesh** | `partiel` | Découverte LAN best-effort sur interfaces autorisées, en CLI. Pas de Bluetooth ni de Wi-Fi Direct. |
+
+« Partiel » n'est pas une promesse : c'est une partie du parcours qui manque. Le détail
+par service est dans le Portal (`Services`) et dans `STAGING.md`.
+
+## Lancer le produit
+
+Prérequis : **Linux x86_64** (plateforme de référence validée). macOS et Windows ne sont
+pas annoncés comme supportés sans preuve réelle.
+
+### Depuis une release
 
 ```bash
-curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/lvs0/Polygone-Network/main/install.sh | bash
+curl --proto '=https' --tlsv1.2 -fsSL \
+  https://raw.githubusercontent.com/lvs0/Polygone-Network/main/install.sh | bash
 ```
 
-Ou depuis le code :
+L'installateur vérifie une empreinte SHA256 récupérée sur la même origine HTTPS. Une
+empreinte absente, ambiguë ou différente arrête l'installation. Cela détecte une
+corruption ou une substitution sur le trajet, **pas** une release publiée compromise :
+aucune signature détachée n'est vérifiée.
+
+L'archive contient six binaires à la racine — `polygone`, `polygone-relay`,
+`polygoned`, `polygone-gateway`, `polygone-node`, `polygone-tui` — plus `web/`,
+qui peut contenir des répertoires imbriqués sûrs comme `web/portal/`. Tout membre hors allowlist,
+doublon ou lien invalide l'archive entière. Contrat détaillé :
+`docs/RELEASE-ARTIFACT.md`.
+
+### Console terminal (TUI)
 
 ```bash
-git clone https://github.com/lvs0/Polygone-Network.git
-cd Polygone-Network
+polygone-tui                       # gateway locale http://127.0.0.1:8088
+polygone-tui --gateway http://HOTE:8088 --token "$POLYGONE_GATEWAY_TOKEN"
+polygone-tui --once                # une frame sur stdout, sans terminal
+```
+
+La TUI lit les routes réelles (`daemon`, `resources`, `identity`, `settings`,
+`usage`, `pools`, `jobs`, `events`, `network/status`) et affiche « daemon
+absent » quand la gateway répond 503 — jamais un zéro inventé. Elle annule un
+job non terminal (`x`, deux fois) mais ne compose pas d'entrée : la soumission
+reste au Portal. Guide : `docs/TUI.md`.
+
+### Depuis les sources
+
+```bash
 cargo build --workspace --release
+./target/release/polygoned &
+./target/release/polygone-gateway --site-dir ./web
 ```
 
-### Ce que l'installateur vérifie réellement
+### Compute Alpha — un pool, un worker, un résultat vérifié
 
-`install.sh` télécharge l'archive de la plateforme depuis les GitHub Releases
-de `lvs0/Polygone-Network`, avec `SHA256SUMS`. Une archive dont l'empreinte est
-absente, ambiguë, mal formée ou différente est refusée : l'installation ne
-continue pas. Si aucune release n'est disponible, l'installateur installe Rust
-via rustup puis compile le dépôt.
-
-**Portée exacte du SHA256 :** l'empreinte est récupérée sur la **même origine
-HTTPS** que l'archive. Elle détecte une corruption, un téléchargement partiel ou
-une archive substituée sur le trajet, **pas** une release publiée compromise ni
-un compte GitHub compromis. Aucune signature détachée n'est vérifiée et aucun
-fichier n'est déclaré signé par une clé Polygone.
-
-Destinations par défaut :
-
-| Élément | Chemin |
-|---|---|
-| Binaires et alias `polygone-client` | `$HOME/.local/bin` (`POLYGONE_INSTALL_DIR`) |
-| Configuration générée | `$HOME/.config/polygone/daemon.toml` (`POLYGONE_CONFIG_DIR`) |
-| Données de l'installateur | `$HOME/.local/share/polygone` (`POLYGONE_DATA_DIR`) |
-| Site/PWA | `$(dirname "$INSTALL_DIR")/share/polygone/web` (`POLYGONE_SHARE_DIR`) |
-| PATH | bloc balisé dans le rc du shell ; aucun rc absent n'est créé |
-
-### Désinstallation
+Un pool privé peut exécuter un job batch sur une **autre** machine : le worker
+y est un processus séparé, joint par HTTP authentifié, et la gateway recalcule
+l'empreinte des octets reçus avant d'accepter un succès.
 
 ```bash
-# Même script, mode retrait : binaires, web, config, PATH et service utilisateur
-curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/lvs0/Polygone-Network/main/install.sh | bash -s -- --uninstall
+# Sur la machine du pool (gateway) : elle doit être joignable par le worker.
+export POLYGONE_GATEWAY_TOKEN=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
+POLYGONE_GATEWAY_ADDR=127.0.0.1:8088 \
+POLYGONE_GATEWAY_WORKER=0 \
+  polygone-gateway
 
-# Depuis un checkout local
-bash install.sh --uninstall
+# Sur la seconde machine : installer Polygone, puis uniquement le worker.
+# Aucun SSH à piloter, aucun binaire à compiler.
+polygone-node worker \
+  --gateway http://HOTE:8088 --token "$POLYGONE_GATEWAY_TOKEN" --name ma-machine
+
+# Depuis n'importe où : soumettre et récupérer.
+polygone-node pool-create --gateway http://HOTE:8088 --token "$POLYGONE_GATEWAY_TOKEN" \
+  --name alpha --owner moi
+polygone-node submit --gateway http://HOTE:8088 --token "$POLYGONE_GATEWAY_TOKEN" \
+  --pool pool_… --kind blake3 --input "bonjour" --tasks 4
+polygone-node wait --gateway http://HOTE:8088 --token "$POLYGONE_GATEWAY_TOKEN" --job job_…
 ```
 
-Le retrait conserve `$HOME/.local/share/polygone` par défaut. Ajouter `--purge`
-le supprime :
+`wait` et `result` **recalculent** localement chaque empreinte et sortent en 1 si
+une sortie ne correspond pas. Une empreinte prouve l'intégrité du transfert, pas
+la correction du calcul : aucune garantie de ce type n'est annoncée.
 
-```bash
-bash install.sh --uninstall --purge
+Écoute non locale : elle n'est acceptée qu'avec `POLYGONE_GATEWAY_TOKEN` (32
+caractères minimum). Il n'y a **pas** de TLS — le transport est en clair, et la
+confidentialité repose sur un réseau de confiance (tailnet, LAN privé).
+
+Deux conséquences à connaître :
+
+- le Portal statique n'envoie pas de jeton ; avec `POLYGONE_GATEWAY_TOKEN`
+défini, ses appels `/api/v1/*` reçoivent `401`. Le mode jeton sert au worker
+distant et à la CLI — pour utiliser le Portal, gardez la gateway en boucle
+locale sans jeton ;
+- `polygone-node` est installé par le même installateur que les autres
+binaires. Sur la seconde machine, installez Polygone normalement puis lancez
+`polygone-node worker` ; rien n'est à compiler ni à copier à la main.
+
+Démonstration complète en une commande : `./scripts/compute-alpha.sh`
+(gateway réelle, worker dans un processus séparé, 4 tâches, empreintes
+recalculées, empreinte fausse refusée ; voir
+`docs/proofs/P3-COMPUTE-ALPHA-2026-11-23.md`).
+
+Depuis une **installation fraîche** de l'artefact de release :
+`./scripts/fresh-install-proof.sh` (voir
+`docs/proofs/P4-INSTALL-COMPUTE-ALPHA-2026-11-24.md`).
+
+### Ouvrir Polygone Portal
+
+```
+http://127.0.0.1:8088/portal.html
 ```
 
-Les identités Polygone vivent dans `$HOME/.polygone`, **hors** de ces
-destinations ; l'installateur n'y touche pas. Pour les supprimer, utiliser la
-commande produit `polygone desinstaller --confirmer`, qui énumère d'abord les
-chemins concernés.
+Le Portal est la GUI de référence. Il lit les routes de la gateway locale, n'envoie
+aucune requête hors de cette origine et n'exige aucun compte. Sans daemon, les
+ressources restent « non mesurées » — jamais zéro.
 
-## Démarrage rapide
+Guide complet : [`docs/PORTAL.md`](docs/PORTAL.md).
 
-```bash
-# L'essentiel — la TUI (envoyer / quitter, style vim)
-polygone
+## Architecture
 
-# Le scénario guidé : envoie un message, vois-le mourir, vérifie (5 minutes)
-polygone premier-soir
+Trois couches, un seul produit visible.
 
-# Vérifier l'absence : ce que ce nœud garde de toi
-polygone verite
+1. **Socle** — identité locale, ML-KEM-1024 (FIPS 203), ML-DSA-65 (FIPS 204),
+   AES-256-GCM, BLAKE3, Shamir 4-sur-7, relais, découverte et confiance entre pairs.
+2. **Ressources** — CPU, RAM, GPU, stockage et réseau mesurés, plafonnés, réservés et
+   restitués. Contribution **désactivée par défaut**, consentement explicite, retrait
+   immédiat. Un plafond de palier n'est pas un quota OS : tant que `enforced` vaut 0,
+   l'interface l'écrit.
+3. **Services** — Messages, Drive, Hide, Compute, IA locale, Serverless, Gateway et SDK.
 
-# La clé comme objet à échanger en personne
-polygone carte
+Binaires : `polygone` (CLI/TUI), `polygoned` (daemon), `polygone-gateway` (API + site +
+Portal), `polygone-relay` (relais), `polygone-fabric` (laboratoire opt-in).
 
-# Envoyer / recevoir, sans réseau
-polygone envoyer -d <clef> "message" > wire.txt
-polygone recevoir wire.txt
+## Le Portal en quatre espaces
 
-# Envoyer / recevoir, via le relay
-polygone-relay                          # terminal 1 : le relay
-polygone ecouter                        # terminal 2 : Bob écoute
-polygone envoyer --via 127.0.0.1:7000 --a <node_bob> -d <clef_bob> "salut"
+- **Accueil** — état du nœud, alertes actionnables, ressources mesurées, réservations
+  actives, services, activité récente.
+- **Favoris** — pages et services épinglés dans ce navigateur.
+- **Services** — état, confidentialité, utilisation et limites de chaque service.
+- **Paramètres** — apparence, identité publique, réseau, contribution et limites,
+  confidentialité, sauvegarde, désinstallation.
 
-# Envoyer un fichier (chiffré + fragmenté)
-polygone envoyer --via 127.0.0.1:7000 --a <node_bob> -d <clef_bob> --fichier ~/documents/secret.txt
+Outils secondaires : **Réseau** (pairs, révocation locale, latence mesurée), **Activité**
+(événements et tâches réellement observés), **Compute** (tâches et ressources).
 
-# Tunnel SOCKS5 via Polygone Hide (Phase 1)
-polygone ecouter --relay 127.0.0.1:7000 --hide   # terminal 1 : exit node
-polygone hide --via 127.0.0.1:7000 --sortie <node_id> --dest <clef_pk> --ecoute 127.0.0.1:9050  # terminal 2 : client SOCKS5
-curl --socks5-hostname 127.0.0.1:9050 https://example.com
+Actions réelles du Portal : enregistrer les limites (`POST /api/v1/settings`), révoquer
+un appareil (`POST /api/v1/nodes/{id}/revoke`), créer/annuler une tâche
+(`POST /api/v1/tasks`). Le reste renvoie à la CLI avec la commande exacte.
 
-# Partager volontairement le magasin de blocs sur le LAN
-polygoned                                  # terminal 1 : daemon local
-polygone node servir --isoler           # terminal 2 : bail + cgroup OS dédié (Linux/systemd)
-polygone node status                      # terminal 3 : état, bail et compteurs
-# Ctrl+C dans le terminal du nœud rend le bail
+## Confidentialité et sécurité
 
-# Trouver les nœuds du LAN
-polygone annoncer --relay 127.0.0.1:7000
-polygone voisins
+- L'identité vit dans `~/.polygone` ; les clés secrètes ne sont jamais servies par l'API.
+- La gateway écoute en **loopback par défaut**. Une adresse non locale exige
+  `POLYGONE_GATEWAY_TOKEN` (32 caractères minimum). Pas de TLS ni d'authentification
+  de lecture : ne pas l'exposer sur Internet en l'état.
+- Les écritures de limites sont bornées, atomiques, sauvegardées et refusent une origine
+  étrangère (protection CSRF).
+- Le relais voit l'IP source et les identifiants de routage ; il ne lit pas le contenu.
+- Aucune télémétrie, aucune publicité, aucun compte cloud obligatoire.
 
-# IA locale (zéro cloud)
-polygone petals ask --model phi4-mini:latest "ta question"
+## Limites connues
 
-# Serverless — préparer une exécution en quorum (vérifie les parts, n'envoie rien)
-polygone serverless --commande "printf" "bonjour"
-
-# Platform — site + API HTTP locale sur 127.0.0.1:8088
-polygone-gateway
-# Le binaire installé retrouve automatiquement les ressources sous share/polygone/web.
-# Les binds publics sont refusés tant que TLS et l'authentification mutuelle ne sont pas prêts.
-```
-
-`polygone demo` lance une démo E2E complète en 60 secondes.
-
-## Comment ça marche
-
-1. **Chiffrer** — ML-KEM-1024 encapsule la clé de session, AES-256-GCM chiffre le message (nonce frais par message).
-2. **Fragmenter** — Shamir 4-of-7 : le message n'existe nulle part en entier.
-3. **Router** — le relay fait transiter les fragments ; il ne les lit pas et ne les stocke pas (stateless, drop).
-4. **Reconstruire** — 4 fragments sur 7 suffisent au destinataire pour déchiffrer, puis tout est oublié (`zeroize`).
-
-Chaque message est signé ML-DSA-65 et horodaté (±300 s) : le rejeu est impossible.
-
-## Ce que ça ne fait pas
-
-| Pas dans le produit aujourd'hui | Raison |
-|---|---|
-| Compte / cloud sync | Confidentialité par défaut |
-| Chiffrement au repos | Effacement par duress, pas coffre |
-| Abonnement | AGPL-3.0, gratuit |
-| Multi-hop Hide | planification de circuit seulement, transport single-hop |
-| Distribution des poids Petals | planner de pipeline seulement, pas de transfert de poids |
-
-## État
-
-- `cargo test --workspace` — la suite fait foi, elle n'est pas recopiée ici
-- Crypto (core) → réelle et testée : ML-KEM-1024, ML-DSA-65, AES-256-GCM, BLAKE3, Shamir 4-of-7
-- Services live : messages, fichiers, IA locale, mesh LAN, service de blocs sous bail (`polygone node`), compute sandboxé, `verite`, `premier-soir`
-- **`hide`** → Phase 1 livrée : SOCKS5 via relay aveugle + exit node, single-hop. La planification de circuit multi-hop existe, le transport multi-hop non.
-- **`serverless`** → partiel : crate `polygone-serverless` (Shamir 4-of-7 pour le transit, quorum de ≥ 4 nœuds distincts sur le hash de sortie) et commande CLI. Le dispatch sur le relay n'est pas branché.
-- **`petals`** → local livré (`polygone petals` → Ollama, zéro cloud) ; planner distribué disponible, distribution des poids absente.
-- **Platform** → binaire `polygone-gateway` distribué avec `web/` (site statique, API JSON) et PWA installable ; écoute loopback uniquement, sans TLS.
-- Le service de blocs demande un bail et s'arrête sur retrait de politique. Sous Linux, `polygone node servir --isoler` utilise un scope systemd/cgroup v2 distinct avec `MemoryMax` et `CPUQuota` vérifiés ; sans cette option, le plafond reste auto-imposé. macOS n'a pas encore d'isolation OS équivalente branchée.
-- En cours : `shell` — voir [`STAGING.md`](./STAGING.md)
-- Audit externe : pas encore réalisé
-
-## Plan de finalisation et orchestration
-
-- Atlas d’ingénierie : docs/atlas/README.md — audit, plan, épiques et preuves.
-- Plan de finition (132 tâches spécifiées) : docs/atlas/plan/PLAN-FINITION.md.
-- Mission de l’agent : docs/atlas/agent/MISSION-FINALISATION-PRODUIT.md.
-- Backlog opérationnel : docs/atlas/agent/backlog.json.
-- Registre des exigences du fondateur : docs/FOUNDER_VISION.md (état 1–7 par exigence, avancement calculé).
-- Reprise de session : docs/EXECUTION_STATUS.md.
-- État de synchronisation : docs/atlas/STATUS-2026-11-04.md.
-
-Les conversations brutes, corpus privés et données runtime ne sont pas inclus.
+- Pas d'anonymat réseau : le relais voit l'IP source ; Hide fait un saut réel.
+- Pas de RAM distante magique : Polygone déporte des tâches, il ne transforme pas la RAM
+  d'un pair en RAM locale.
+- Pas de stockage permanent promis ; le ledger ne conserve pas l'historique.
+- macOS et Windows non prouvés. Un test local ne prouve pas un réseau entre deux hôtes.
+- Aucun jeton `POLY`, aucune marketplace, aucune spéculation.
 
 ## Documentation
 
-- [`docs/cli.md`](./docs/cli.md) — référence de la commande
-- [`docs/SERVERLESS-SPEC.md`](./docs/SERVERLESS-SPEC.md) — serverless : quorum, transit Shamir, non-objectifs
-- [`THREAT_MODEL.md`](./THREAT_MODEL.md) — ce que Polygone protège, et ce qu'il ne protège pas
-- [`ARCHITECTURE.md`](./ARCHITECTURE.md) — comment c'est construit (6 bibliothèques + le démon)
-- [`PHILOSOPHY.md`](./PHILOSOPHY.md) — les axiomes de design
-- [`DECISIONS.md`](./DECISIONS.md) — les décisions d'architecture
-- [`LEGAL.md`](./LEGAL.md) — licence AGPL-3.0, subpoena, kill-switch
+| Sujet | Document |
+|---|---|
+| Guide du Portal | [`docs/PORTAL.md`](docs/PORTAL.md) |
+| Contrats d'API | [`docs/architecture/API-CONTRACTS.md`](docs/architecture/API-CONTRACTS.md) |
+| Architecture | [`ARCHITECTURE.md`](ARCHITECTURE.md) |
+| Vision d'autorité | [`VISION.md`](VISION.md) |
+| État vérifié | [`STATE.md`](STATE.md) · [`ETAT-REEL.md`](ETAT-REEL.md) |
+| Modèle de menace | [`docs/THREAT-MODEL-SERVICES.md`](docs/THREAT-MODEL-SERVICES.md) |
+| Sécurité | [`SECURITY.md`](SECURITY.md) |
+| Contribution | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
+| Journal des versions | [`CHANGELOG.md`](CHANGELOG.md) |
 
-## Contribuer
+## Vérifications
 
-Voir [`CONTRIBUTING.md`](./CONTRIBUTING.md) et [`LEGAL.md`](./LEGAL.md).
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+node scripts/check-docs.mjs
+node scripts/check-ci-honesty.mjs
+```
 
----
+La suite gateway compte **104 tests mesurés, 0 échec** (2026-11-21). Les compteurs
+documentaires sont re-mesurés par `scripts/check-docs.mjs` ; aucun chiffre n'est recopié
+à la main dans ce README.
 
-*AGPL-3.0 · v2.0.0 · Posture « honesty-first ».*
+## Licence
 
-
----
-
-**Soutenir** — [`payrequest.me/lvs0`](https://payrequest.me/lvs0)
+AGPL-3.0-or-later. Le socle est gratuit ; aucune publicité, aucun abonnement obligatoire.

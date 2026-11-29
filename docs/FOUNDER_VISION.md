@@ -1,5 +1,9 @@
 # FOUNDER_VISION — registre exhaustif des exigences
 
+> **Instantané daté du 2026-11-04** — registre historique des exigences. La portée
+> produit en vigueur est `docs/POLYGONE_PRODUCT_RESET.md` ; les états 1–7 ci-dessous
+> restent des mesures de cette date et ne fixent plus l'ordre de construction.
+>
 > **But** : ne plus jamais perdre une ambition du fondateur, et ne jamais
 > déclarer « fait » ce qui n'a pas de preuve exécutée.
 >

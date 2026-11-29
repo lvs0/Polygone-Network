@@ -1,65 +1,36 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="fr">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Polygone — hors-ligne</title>
-  <meta name="theme-color" content="#030306">
-  <meta name="robots" content="noindex">
-  <style>
-    :root {
-      --bg: #030306;
-      --surface: #0c0c14;
-      --border: #1e1e30;
-      --accent-bright: #a78bfa;
-      --text: #e2e2f0;
-      --text-muted: #6b6b8a;
-      --font: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace;
-    }
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      min-height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 24px;
-      background: var(--bg);
-      color: var(--text);
-      font-family: var(--font);
-      font-size: 14px;
-      line-height: 1.7;
-      text-align: center;
-    }
-    main {
-      max-width: 420px;
-      padding: 32px 28px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-    }
-    .hex { font-size: 40px; line-height: 1; color: var(--accent-bright); }
-    h1 { font-size: 18px; letter-spacing: 0.08em; margin: 16px 0 8px; }
-    p { color: var(--text-muted); }
-    p + p { margin-top: 12px; }
-    a {
-      display: inline-block;
-      margin-top: 24px;
-      padding: 8px 16px;
-      color: var(--text);
-      text-decoration: none;
-      border: 1px solid var(--border);
-      border-radius: 6px;
-    }
-    a:hover, a:focus-visible { border-color: var(--accent-bright); }
-  </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hors ligne — Polygone Portal</title>
+  <link rel="stylesheet" href="./portal/portal.css">
 </head>
 <body>
-  <main>
-    <div class="hex" aria-hidden="true">⬡</div>
-    <h1>Hors-ligne</h1>
-    <p>Cette page n'a pas été mise en cache et le réseau est indisponible.</p>
-    <p>L'interface reste consultable hors-ligne ; les échanges, eux, demandent une connexion au réseau Polygone.</p>
-    <a href="./index.html">Revenir à l'accueil</a>
+  <main class="main" style="max-width:620px;margin:0 auto;padding:64px 24px">
+    <div class="brand" style="padding:0 0 22px">
+      <span class="brand__mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32" width="28" height="28" fill="none">
+          <polygon points="16,2 30,10 30,22 16,30 2,22 2,10" stroke="currentColor" stroke-width="1.8"/>
+        </svg>
+      </span>
+      <span class="brand__text"><span class="brand__name">Polygone</span><span class="brand__sub">Portal</span></span>
+    </div>
+    <h1 class="page__title">Portal hors ligne</h1>
+    <p class="page__lead" style="margin-top:10px">
+      La coque de l'interface est disponible, mais la gateway locale ne répond pas.
+      Aucune donnée n'est affichée : une valeur inconnue ne devient jamais zéro.
+    </p>
+    <div class="card" style="margin-top:22px">
+      <div class="card__head"><span class="card__title">Rétablir la connexion</span></div>
+      <p class="small muted">Démarrer la gateway sur cette machine, puis recharger cette page.</p>
+      <pre class="code-block" style="margin-top:10px"><span class="prompt">$</span> polygone-gateway</pre>
+      <p class="small faint" style="margin-top:10px">Adresse par défaut : http://127.0.0.1:8088/portal.html</p>
+      <div class="form-actions">
+        <a class="btn btn--primary" href="./portal.html">Réessayer</a>
+        <a class="btn btn--ghost" href="./index.html">Site public</a>
+      </div>
+    </div>
   </main>
 </body>
 </html>

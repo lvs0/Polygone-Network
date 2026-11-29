@@ -19,9 +19,15 @@ use crate::socket::{
 };
 use std::fmt;
 use std::io::{BufRead, BufReader, Write};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::Duration;
+
+#[cfg(unix)]
+type DaemonStream = UnixStream;
+#[cfg(windows)]
+type DaemonStream = std::io::Cursor<Vec<u8>>;
 
 /// Résumé du `hello` d'un daemon, tel que négocié à la connexion.
 ///
@@ -88,8 +94,8 @@ impl From<std::io::Error> for ClientError {
 
 /// Client bloquant : une connexion, une requête, une réponse.
 pub struct DaemonClient {
-    stream: UnixStream,
-    reader: BufReader<UnixStream>,
+    stream: DaemonStream,
+    reader: BufReader<DaemonStream>,
     /// Compteur d'identifiants, strictement croissant. C'est lui qui permet de
     /// dire « cette réponse n'est pas la mienne » au lieu de la croire.
     next_id: u64,
@@ -129,6 +135,7 @@ impl DaemonClient {
     /// La version est vérifiée ici, une fois, plutôt qu'à chaque réponse : une
     /// connexion qui a accepté un `hello` d'une autre version ne doit pas servir
     /// ensuite, et il n'y a rien à rattraper.
+    #[cfg(unix)]
     pub fn connect_with_timeout(path: &Path, timeout: Duration) -> Result<Self, ClientError> {
         let stream = UnixStream::connect(path)?;
 
@@ -183,6 +190,14 @@ impl DaemonClient {
         }
 
         Ok(client)
+    }
+
+    #[cfg(windows)]
+    pub fn connect_with_timeout(_path: &Path, _timeout: Duration) -> Result<Self, ClientError> {
+        Err(ClientError::Io(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "daemon Polygone non disponible dans l'édition Windows CLI/gateway",
+        )))
     }
 
     /// Envoie une requête, lit **une** réponse, vérifie que l'`id` correspond.
@@ -379,7 +394,7 @@ fn reply_id(reply: &Reply) -> Option<&str> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use crate::socket::{

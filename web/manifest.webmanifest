@@ -1,15 +1,16 @@
 {
-  "name": "Polygone — Console",
+  "name": "Polygone Portal",
   "short_name": "Polygone",
-  "description": "Console locale du réseau de transit éphémère post-quantique. Aucun serveur ne voit le message.",
+  "description": "L'interface locale de Polygone : nœud, ressources, services et réglages. Sans compte, sans télémétrie.",
   "lang": "fr",
   "dir": "ltr",
-  "start_url": "./node.html",
+  "start_url": "./portal.html#/home",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#030306",
-  "theme_color": "#030306",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "categories": ["utilities", "productivity", "security"],
   "icons": [
     {
       "src": "./icon.svg",
@@ -20,19 +21,19 @@
   ],
   "shortcuts": [
     {
-      "name": "Console du nœud",
-      "short_name": "Console",
-      "url": "./node.html"
+      "name": "Accueil",
+      "short_name": "Accueil",
+      "url": "./portal.html#/home"
     },
     {
-      "name": "Drive",
-      "short_name": "Drive",
-      "url": "./drive.html"
+      "name": "Réseau",
+      "short_name": "Réseau",
+      "url": "./portal.html#/network"
     },
     {
-      "name": "Mesh",
-      "short_name": "Mesh",
-      "url": "./mesh.html"
+      "name": "Compute",
+      "short_name": "Compute",
+      "url": "./portal.html#/compute"
     }
   ]
 }

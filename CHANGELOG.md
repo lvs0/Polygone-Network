@@ -1,5 +1,83 @@
 # CHANGELOG — Polygone
 
+## [Unreleased] — 2026-11-29 — Artefact installable 2.2.0-beta.1
+
+### Livraison
+- L'archive `dist/polygone-linux-x86_64.tar.gz` est régénérée depuis les binaires
+  `target/release` reconstruits : 6 binaires, `web/` complet, 40 membres,
+  SHA-256 `50d448f919d9d0bb70d6261eeaf246009732b29c951de229a164a228e9fedc7d`.
+  L'ancien artefact du 19 novembre reste sauvegardé sous `~/Ops/backups/`.
+- `scripts/fresh-install-proof.sh` est exécutable et prouve le parcours complet
+  artefact → `install.sh` dans un préfixe vierge → pool/job Compute avec worker
+  séparé → empreintes recalculées → fausse empreinte refusée sans écriture.
+- `scripts/compute-alpha.sh` clôt le job négatif avec le `worker` exigé par le
+  contrat `FailRequest`; sans ce champ, la preuve s'arrêtait sur un HTTP 400.
+- Nouvelle cible `make install-proof` pour rejouer cette preuve sans publication.
+
+### Vérification
+- Workspace : 794 tests réussis, Clippy strict et fmt à zéro ; cohérence des
+  documents, matrice CI, installateur, relais deux processus et Portal Compute
+  réellement vérifiés. Publication : aucune release, étiquette ni poussée.
+
+## [Unreleased] — 2026-11-24 — Polygone TUI : console terminal réelle
+
+### Produit
+- **`polygone-tui`** : console terminal des nœuds, pools, jobs, événements et
+  réglages, branchée sur les neuf routes réelles de la gateway. Un daemon absent
+  (503) est nommé avec son code et son détail, jamais rendu comme zéro ; les
+  résultats d'un job se lisent à la demande et un job non terminal s'annule en
+  deux presses. Mode `--once [--screen]` pour les environnements sans terminal.
+- Le binaire est intégré à l'installateur et à l'archive de release (six
+  binaires), documenté dans `docs/TUI.md` et prouvé par `scripts/tui-smoke.sh`.
+
+## [Unreleased] — 2026-11-24 — Portal Compute : pools et jobs réels
+
+### Produit
+- **Portal Compute** : créer un pool privé, ajouter un membre, soumettre un job
+  batch (`echo`/`blake3`), lire son état et ses tâches, consulter les résultats
+  réellement stockés et annuler un job non terminal — depuis les routes réelles
+  `/api/v1/pools` et `/api/v1/jobs`. Aucune donnée simulée, aucun pourcentage
+  inventé.
+
+### API
+- `POST /api/v1/jobs` : `workload_digest` devient facultatif. Absent, il est
+  dérivé par BLAKE3 des octets d'entrée ; fourni, il reste validé (64 hex).
+  Contrat mis à jour dans `API-CONTRACTS.md` §2.7.
+
+## [Unreleased] — 2026-11-21 — Polygone Portal et réglages bornés
+
+### Produit
+- **Polygone Portal** (`web/portal.html`, `web/portal/*`) : interface locale de
+  référence avec quatre espaces (Accueil, Favoris, Services, Paramètres) et trois
+  outils (Réseau, Activité, Compute). Branchée sur les routes réelles de la
+  gateway, FR/EN, thèmes clair/sombre/système, responsive, clavier, lecteur
+  d'écran, PWA. Aucune valeur inventée : une donnée absente s'écrit « — ».
+- **Site public** (`web/index.html`) réécrit : états réels des services, limites
+  assumées, installation Linux x86_64, accès au Portal. `web/landing.html`
+  redirige vers la page canonique ; `web/offline.html` nomme l'absence de gateway.
+- **PWA** : manifeste `start_url=./portal.html#/home`, coque `polygone-v5`,
+  API jamais mise en cache, page hors-ligne honnête.
+
+### API
+- **`POST /api/v1/settings`** : écriture bornée du palier et des quatre plafonds.
+  Champs inconnus refusés, plafonds fournis ensemble (`0..=100`), origine locale
+  exigée (CSRF), écriture atomique `0600`, sauvegarde `daemon.toml.bak`,
+  événement `settings_updated`. 7 tests ajoutés.
+- Les en-têtes HTTP sont conservés dans `HttpRequest` (`header()`, insensible à
+  la casse) ; aucune autre route ne change de comportement.
+
+### Documentation
+- `docs/PORTAL.md` : guide utilisateur, actions réelles, parcours restés en CLI,
+  dépannage et limites.
+- `README.md`, `ARCHITECTURE.md`, `STATE.md`, `docs/INDEX.md` et
+  `docs/architecture/API-CONTRACTS.md` alignés sur le code livré.
+
+### Vérifications
+- Gateway : **104 tests, 0 échec** ; `cargo fmt --check` et Clippy strict RC=0.
+- `node --check` sur les six modules JavaScript du Portal ; manifeste JSON valide.
+- Limite : suite workspace complète non terminée dans la session (compilation des
+  dépendances de test au-delà de 10 minutes) ; aucun second hôte physique.
+
 ## [Unreleased] — 2026-11-09 — Premier réseau authentifié (P0)
 
 ### Relais — handshake versionné et borné

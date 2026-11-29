@@ -129,7 +129,7 @@ async fn pool_and_job_lifecycle_over_http() {
     let completed = gateway
         .route(post(
             &format!("/api/v1/jobs/{job_id}/complete"),
-            serde_json::json!({ "task_id": task_id }),
+            serde_json::json!({ "task_id": task_id, "worker": "node-a" }),
         ))
         .await;
     assert_eq!(completed.status, 200);
@@ -218,4 +218,31 @@ async fn a_second_concurrent_lease_is_refused() {
         .await;
     assert_eq!(second.status, 409);
     assert_eq!(body_json(&second)["error"], "invalid_transition");
+}
+
+#[tokio::test]
+async fn a_job_without_workload_digest_derives_it_from_the_input() {
+    let gateway = gateway();
+    let created = gateway
+        .route(post(
+            "/api/v1/pools",
+            serde_json::json!({ "name": "lab", "owner": "owner-node" }),
+        ))
+        .await;
+    let pool_id = body_json(&created)["pool"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let mut body = job_body(&pool_id);
+    body.as_object_mut().unwrap().remove("workload_digest");
+    body["input_hex"] = serde_json::json!(hex::encode(b"polygone"));
+
+    let response = gateway.route(post("/api/v1/jobs", body)).await;
+    assert_eq!(response.status, 201);
+    let job = body_json(&response);
+    assert_eq!(
+        job["job"]["spec"]["workload_digest"],
+        blake3::hash(b"polygone").to_hex().to_string()
+    );
 }

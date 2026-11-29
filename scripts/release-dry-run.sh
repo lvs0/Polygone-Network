@@ -3,7 +3,7 @@
 #
 # Ne publie rien, ne tague rien, ne pousse rien. Il :
 #   1. lit la version dans Cargo.toml et l'hôte de compilation ;
-#   2. rassemble les quatre binaires (déjà construits, ou --build explicite) ;
+#   2. rassemble les six binaires (déjà construits, ou --build explicite) ;
 #   3. vérifie que le contrat de `install.sh` n'a pas dérivé ;
 #   4. fabrique `polygone-<os>-<arch>.tar.gz` (mtime et propriétaires figés) ;
 #   5. écrit `SHA256SUMS` au format `<hash>  <asset>` ;
@@ -29,7 +29,7 @@ BUILD=0
 [[ "${1:-}" == "--build" ]] && BUILD=1
 
 # Contrat de install.sh (voir `fetch_release` et la validation des membres).
-BINARIES=(polygone polygone-relay polygoned polygone-gateway)
+BINARIES=(polygone polygone-relay polygoned polygone-gateway polygone-node polygone-tui)
 WEB_REQUIRED=(web/index.html web/manifest.webmanifest web/sw.js)
 
 step() { printf '\n== %s ==\n' "$*"; }
@@ -82,10 +82,12 @@ step "3. rassemblement"
 rm -rf -- "$STAGE"
 mkdir -p -- "$STAGE"
 for bin in "${BINARIES[@]}"; do
-  [[ -f "$BIN_DIR/$bin" ]] || fail "binaire requis absent : $BIN_DIR/$bin (les quatre sont obligatoires dans l'archive)"
+  [[ -f "$BIN_DIR/$bin" && -x "$BIN_DIR/$bin" ]] || fail "binaire requis absent ou non exécutable : $BIN_DIR/$bin (les six sont obligatoires dans l'archive)"
+  ACTUAL_VERSION="$("$BIN_DIR/$bin" --version 2>&1 | head -1)" || fail "impossible d'exécuter $BIN_DIR/$bin --version"
+  [[ "$ACTUAL_VERSION" == "$bin $VERSION" ]] || fail "binaire stale : $bin annonce « $ACTUAL_VERSION », attendu « $bin $VERSION » ; reconstruire avec --build"
   cp -- "$BIN_DIR/$bin" "$STAGE/$bin"
   chmod +x "$STAGE/$bin"
-  printf '  + %-18s %s octets\n' "$bin" "$(wc -c <"$STAGE/$bin")"
+  printf '  + %-18s %s octets · %s\n' "$bin" "$(wc -c <"$STAGE/$bin")" "$ACTUAL_VERSION"
 done
 cp -R -- "$ROOT/web" "$STAGE/web"
 WEB_COUNT="$(find "$STAGE/web" -type f | wc -l)"
@@ -109,19 +111,29 @@ EXPECTED="$(awk -v asset="$ASSET" '$2 == asset { print $1 }' "$OUT_DIR/SHA256SUM
 ACTUAL="$(sha256sum -- "$OUT_DIR/$ASSET" | awk '{print $1}')"
 [[ "${EXPECTED,,}" == "${ACTUAL,,}" ]] || fail "SHA256 de l'archive incohérent"
 
-LIST="$(mktemp)"; VERBOSE="$(mktemp)"
-cleanup() { set +e; rm -f -- "$LIST" "$VERBOSE"; rm -rf -- "$EXTRACT"; }
+LIST="$(mktemp)"; VERBOSE="$(mktemp)"; SEEN="$(mktemp)"
+EXTRACT=""; TMP=""
+cleanup() {
+  set +e
+  rm -f -- "$LIST" "$VERBOSE" "$SEEN"
+  [[ -z "$EXTRACT" ]] || rm -rf -- "$EXTRACT"
+  [[ -z "$TMP" ]] || rm -rf -- "$TMP"
+}
 trap cleanup EXIT INT TERM
 tar -tzf "$OUT_DIR/$ASSET" >"$LIST" || fail "archive illisible"
 tar -tvzf "$OUT_DIR/$ASSET" >"$VERBOSE" || fail "types de l'archive illisibles"
 
 VALID=1; HAS_WEB_DIR=0; HAS_INDEX=0; HAS_MANIFEST=0; HAS_WORKER=0
 while IFS= read -r member; do
+  if grep -Fxq -- "$member" "$SEEN"; then VALID=0; fi
+  printf '%s\n' "$member" >>"$SEEN"
   case "$member" in
-    polygone|polygone-relay|polygoned|polygone-gateway) ;;
+    polygone|polygone-relay|polygoned|polygone-gateway|polygone-node|polygone-tui) ;;
     web/) HAS_WEB_DIR=1 ;;
     web/*)
-      [[ "${member#web/}" =~ ^[A-Za-z0-9_-]+([.][A-Za-z0-9_-]+)*([/][A-Za-z0-9_-]+([.][A-Za-z0-9_-]+)*)*$ ]] || VALID=0
+      relative="${member#web/}"
+      relative="${relative%/}"
+      [[ "$relative" =~ ^[A-Za-z0-9_-]+([.][A-Za-z0-9_-]+)*([/][A-Za-z0-9_-]+([.][A-Za-z0-9_-]+)*)*$ ]] || VALID=0
       [[ "$member" == "web/index.html" ]] && HAS_INDEX=1
       [[ "$member" == "web/manifest.webmanifest" ]] && HAS_MANIFEST=1
       [[ "$member" == "web/sw.js" ]] && HAS_WORKER=1
@@ -130,16 +142,23 @@ while IFS= read -r member; do
   esac
 done <"$LIST"
 MEMBER_COUNT="$(wc -l <"$LIST")"
-[[ "$MEMBER_COUNT" -ge 8 ]] || VALID=0
+[[ "$MEMBER_COUNT" -ge 9 ]] || VALID=0
 [[ "$HAS_WEB_DIR$HAS_INDEX$HAS_MANIFEST$HAS_WORKER" == "1111" ]] || VALID=0
 
 while IFS= read -r entry; do
   type="${entry:0:1}"
   name="${entry##* }"; name="${name#./}"
-  case "$type:$name" in
-    -:polygone|-:polygone-relay|-:polygoned|-:polygone-gateway) ;;
+  case "$type:$name" in            -:polygone|-:polygone-relay|-:polygoned|-:polygone-gateway|-:polygone-node|-:polygone-tui) ;;
     d:web/) ;;
-    -:web/*) ;;
+    d:web/*)
+      relative="${name#web/}"
+      relative="${relative%/}"
+      [[ "$relative" =~ ^[A-Za-z0-9_-]+([.][A-Za-z0-9_-]+)*([/][A-Za-z0-9_-]+([.][A-Za-z0-9_-]+)*)*$ ]] || VALID=0
+      ;;
+    -:web/*)
+      relative="${name#web/}"
+      [[ "$relative" =~ ^[A-Za-z0-9_-]+([.][A-Za-z0-9_-]+)*([/][A-Za-z0-9_-]+([.][A-Za-z0-9_-]+)*)*$ ]] || VALID=0
+      ;;
     *) VALID=0 ;;
   esac
 done <"$VERBOSE"
@@ -150,7 +169,10 @@ tar -xzf "$OUT_DIR/$ASSET" -C "$EXTRACT" --no-same-owner --no-same-permissions |
 for bin in "${BINARIES[@]}"; do
   [[ -f "$EXTRACT/$bin" && ! -L "$EXTRACT/$bin" ]] || fail "après extraction, « $bin » manquant ou non régulier"
 done
-printf 'archive acceptée : %s membres, 4 binaires réguliers, web/ complet\n' "$MEMBER_COUNT"
+for member in "${WEB_REQUIRED[@]}"; do
+  [[ -f "$EXTRACT/$member" && ! -L "$EXTRACT/$member" ]] || fail "ressource web manquante ou non régulière : $member"
+done
+printf 'archive acceptée : %s membres, %s binaires réguliers, web/ complet\n' "$MEMBER_COUNT" "${#BINARIES[@]}"
 
 step "7. preuve de détection d'altération"
 TMP="$(mktemp -d)"

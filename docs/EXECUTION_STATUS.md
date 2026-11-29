@@ -21,7 +21,7 @@
   `setup_path` teste désormais le contenu du rc et écrit un bloc balisé, donc
   deux installations ne dupliquent plus la ligne et un rc absent n'est pas
   créé. `install.sh --uninstall [--purge]` arrête et retire le service
-  utilisateur, les cinq binaires/alias, le web, `daemon.toml` et le bloc PATH
+  utilisateur, les six binaires/alias, le web, `daemon.toml` et le bloc PATH
   (ancienne ligne incluse) ; `$DATA_DIR` est conservé sans `--purge` et
   supprimé avec, avec refus de `/` et `$HOME`. INST.3 compare chemins/types et
   tailles de `$HOME` avant/après : les deux `diff` sont vides. Preuve :

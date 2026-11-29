@@ -3,7 +3,7 @@
 
 CARGO ?= cargo
 
-.PHONY: help check fmt clippy test docs smoke migrate-proof release-dry-run audit build clean
+.PHONY: help check fmt clippy test docs smoke support migrate-proof release-dry-run install-proof audit build clean
 
 help:
 	@echo "make check   fmt + clippy + tests workspace (porte complète)"
@@ -12,8 +12,10 @@ help:
 	@echo "make test    tests workspace"
 	@echo "make docs    cohérence documentaire (scripts/check-docs.mjs)"
 	@echo "make smoke   parcours réel relais + deux processus (scripts/p0-two-process.sh)"
+	@echo "make support bundle de diagnostic sans secret (scripts/support-bundle.sh)"
 	@echo "make migrate-proof  migration peers.json v1 → v2 (script de preuve)"
 	@echo "make release-dry-run  release à blanc : manifeste + détection d'altération, sans publier"
+	@echo "make install-proof  artefact → installation vierge → parcours Compute, sans publier"
 	@echo "make audit   cargo-audit + cargo-deny (outils absents = exit 2, jamais contourné)"
 	@echo "make build   binaires de release"
 
@@ -34,6 +36,9 @@ docs:
 smoke:
 	./scripts/p0-two-process.sh
 
+support:
+	./scripts/support-bundle.sh
+
 migrate-proof:
 	./scripts/peers-migration-smoke.sh
 
@@ -42,6 +47,9 @@ migrate-proof:
 # compile d'abord (lourd).
 release-dry-run:
 	./scripts/release-dry-run.sh $(if $(BUILD),--build,)
+
+install-proof:
+	./scripts/fresh-install-proof.sh
 
 # Sécurité de la chaîne d'approvisionnement. Volontairement hors de `make check` :
 # l'absence d'outil est un état constaté (exit 2), pas un succès silencieux.

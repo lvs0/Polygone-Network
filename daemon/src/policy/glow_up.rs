@@ -10,6 +10,10 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
+/// Minimum useful RAM reservation for one remote workload. It is a granularity
+/// threshold, never permission to cross the user's free-memory safety floor.
+const MIN_RAM_ALLOCATION_BYTES: u64 = 64 * 1024 * 1024;
+
 // ============================================================================
 // Policy types — self-contained here, re-exported via lib.rs for embedders
 // ============================================================================
@@ -441,14 +445,18 @@ impl GlowUpEngine {
             alloc.bandwidth_mbps = (alloc.bandwidth_mbps as f32 * 0.5) as u32;
         }
 
-        // Hard safety floors
+        // Hard safety floor comes before allocation granularity. If the
+        // snapshot cannot prove enough RAM remains free, the daemon contributes
+        // nothing rather than forcing a 64 MiB reservation through the floor.
         let min_ram = (safety.min_free_ram_gb * 1_073_741_824.0) as u64;
-        if snap.memory.available_bytes < min_ram + alloc.ram_bytes {
-            alloc.ram_bytes = snap.memory.available_bytes.saturating_sub(min_ram);
-        }
+        let ram_headroom = snap.memory.available_bytes.saturating_sub(min_ram);
+        alloc.ram_bytes = alloc.ram_bytes.min(ram_headroom);
 
-        // Minimum floor
-        alloc.ram_bytes = alloc.ram_bytes.max(64 * 1024 * 1024);
+        // A workload smaller than the minimum useful reservation is not offered.
+        // This threshold must never increase the computed headroom.
+        if alloc.ram_bytes < MIN_RAM_ALLOCATION_BYTES {
+            alloc.ram_bytes = 0;
+        }
         alloc.bandwidth_mbps = alloc.bandwidth_mbps.max(1);
         alloc
     }
@@ -641,7 +649,61 @@ mod tests {
             !last.shrinking,
             "le signal s'efface une fois la cible atteinte"
         );
-        assert_eq!(last.ram_bytes, 64 * 1024 * 1024);
+        assert_eq!(last.ram_bytes, 0);
+    }
+
+    #[test]
+    fn ram_safety_floor_refuses_allocation_when_headroom_is_exhausted() {
+        let config = DaemonConfig {
+            safety: SafetyMargins {
+                min_free_ram_gb: 4.0,
+                ..SafetyMargins::default()
+            },
+            ..DaemonConfig::default()
+        };
+        let engine = GlowUpEngine::new(config, crate::create_platform());
+        let snap = test_snapshot(16 * 1024 * 1024 * 1024, 3 * 1024 * 1024 * 1024);
+        let ideal = engine.compute_ideal(&snap, &engine.config.effective_limits(&snap));
+        let constrained = engine.apply_constraints(ideal, &snap);
+
+        assert_eq!(constrained.ram_bytes, 0);
+    }
+
+    #[test]
+    fn sub_minimum_ram_headroom_is_not_rounded_up() {
+        let config = DaemonConfig {
+            safety: SafetyMargins {
+                min_free_ram_gb: 4.0,
+                ..SafetyMargins::default()
+            },
+            ..DaemonConfig::default()
+        };
+        let engine = GlowUpEngine::new(config, crate::create_platform());
+        let available = 4 * 1024 * 1024 * 1024 + 32 * 1024 * 1024;
+        let snap = test_snapshot(16 * 1024 * 1024 * 1024, available);
+        let ideal = engine.compute_ideal(&snap, &engine.config.effective_limits(&snap));
+        let constrained = engine.apply_constraints(ideal, &snap);
+
+        assert_eq!(constrained.ram_bytes, 0);
+    }
+
+    #[test]
+    fn valid_ram_headroom_is_never_exceeded() {
+        let config = DaemonConfig {
+            safety: SafetyMargins {
+                min_free_ram_gb: 4.0,
+                ..SafetyMargins::default()
+            },
+            ..DaemonConfig::default()
+        };
+        let engine = GlowUpEngine::new(config, crate::create_platform());
+        let headroom = 128 * 1024 * 1024;
+        let snap = test_snapshot(16 * 1024 * 1024 * 1024, 4 * 1024 * 1024 * 1024 + headroom);
+        let ideal = engine.compute_ideal(&snap, &engine.config.effective_limits(&snap));
+        let constrained = engine.apply_constraints(ideal, &snap);
+
+        assert!(constrained.ram_bytes >= MIN_RAM_ALLOCATION_BYTES);
+        assert!(constrained.ram_bytes <= headroom);
     }
 
     #[test]

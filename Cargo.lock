@@ -3230,7 +3230,7 @@ dependencies = [
 
 [[package]]
 name = "polygone-client"
-version = "2.1.0"
+version = "2.2.0-beta.1"
 dependencies = [
  "anyhow",
  "blake3",
@@ -3254,7 +3254,7 @@ dependencies = [
 
 [[package]]
 name = "polygone-core"
-version = "2.1.0"
+version = "2.2.0-beta.1"
 dependencies = [
  "aes-gcm",
  "blake3",
@@ -3275,7 +3275,7 @@ dependencies = [
 
 [[package]]
 name = "polygone-fabric"
-version = "2.1.0"
+version = "2.2.0-beta.1"
 dependencies = [
  "anyhow",
  "blake3",
@@ -3289,7 +3289,7 @@ dependencies = [
 
 [[package]]
 name = "polygone-gateway"
-version = "2.1.0"
+version = "2.2.0-beta.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3314,7 +3314,7 @@ dependencies = [
 
 [[package]]
 name = "polygone-petals"
-version = "2.1.0"
+version = "2.2.0-beta.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3342,7 +3342,7 @@ dependencies = [
 
 [[package]]
 name = "polygone-relay"
-version = "2.1.0"
+version = "2.2.0-beta.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -3356,7 +3356,7 @@ dependencies = [
 
 [[package]]
 name = "polygone-serverless"
-version = "2.1.0"
+version = "2.2.0-beta.1"
 dependencies = [
  "anyhow",
  "blake3",
@@ -3369,8 +3369,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "polygone-tui"
+version = "2.2.0-beta.1"
+dependencies = [
+ "anyhow",
+ "crossterm",
+ "polygone-gateway",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "polygoned"
-version = "2.1.0"
+version = "2.2.0-beta.1"
 dependencies = [
  "anyhow",
  "chrono",

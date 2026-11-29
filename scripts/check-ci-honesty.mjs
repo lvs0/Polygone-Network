@@ -3,14 +3,12 @@
 //
 // Vérifie trois choses, par lecture du texte (aucune dépendance) :
 //
-//   1. Aucun job BLOQUANT ne cible Windows. `daemon/src/resources/mod.rs`
-//      contient un `compile_error!` : un job bloquant Windows est rouge par
-//      construction et n'apprend rien.
-//   2. Tout job qui cible Windows est explicitement autorisé à échouer
-//      (`continue-on-error: true`), et son nom le dit.
-//   3. La raison de l'exclusion est toujours vraie : le `compile_error!` existe
-//      encore. S'il disparaît, ce script le signale au lieu de laisser un
-//      commentaire périmé décider à la place du code.
+//   1. Les jobs Windows sont soit le canari workspace non bloquant, soit le job
+//      `windows-lite` bloquant mais strictement limité à CLI/gateway/node.
+//   2. Le job bloquant `test` reste Linux/macOS : le portage complet n'est pas
+//      présenté comme supporté.
+//   3. La fabrique Windows existe réellement : `compile_error!` n'est plus la
+//      raison d'exclure Windows de la matrice complète.
 //
 // Ce script ne lance pas GitHub Actions et ne prétend pas le faire : il vérifie
 // la structure du workflow. Le run distant reste la preuve de bout en bout.
@@ -23,6 +21,8 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const workflowPath = join(ROOT, ".github/workflows/ci.yml");
+const resourcesPath = join(ROOT, "daemon/src/resources/mod.rs");
+const windowsPath = join(ROOT, "daemon/src/resources/windows.rs");
 const failures = [];
 
 if (!existsSync(workflowPath)) {
@@ -30,10 +30,9 @@ if (!existsSync(workflowPath)) {
   process.exit(1);
 }
 
-const lines = readFileSync(workflowPath, "utf8").split("\n");
+const workflow = readFileSync(workflowPath, "utf8");
+const lines = workflow.split("\n");
 
-// Un job commence par exactement deux espaces puis `nom:`. On garde son bloc
-// jusqu'au prochain job ou la fin du fichier.
 const jobs = [];
 let current = null;
 for (const line of lines) {
@@ -56,12 +55,38 @@ if (jobs.length === 0) {
 
 for (const job of jobs) {
   if (!isWindows(job)) continue;
-  if (!allowsFailure(job)) {
-    failures.push(`job « ${job.name} » cible Windows sans continue-on-error: true`);
+  const body = job.lines.join("\n");
+  if (job.name === "test") {
+    failures.push("job « test » bloquant cible Windows : la matrice complète n'est pas supportée");
+    continue;
   }
-  if (job.name === "test" || !/canary|canari|non bloquant/i.test(job.lines.join("\n"))) {
-    failures.push(`job « ${job.name} » cible Windows : un job bloquant ne peut pas être vert`);
+
+  if (job.name === "windows-lite") {
+    if (allowsFailure(job)) {
+      failures.push("job « windows-lite » est autorisé à échouer : Windows lite doit être bloquant");
+    }
+    for (const needle of ["cargo build", "-p polygone-client", "-p polygone-gateway"]) {
+      if (!body.includes(needle)) {
+        failures.push(`job « windows-lite » ne contient pas « ${needle} »`);
+      }
+    }
+    if (/--workspace|-p polygoned|-p polygone-petals|-p polygone-relay|-p polygone-tui/.test(body)) {
+      failures.push("job « windows-lite » dépasse le périmètre CLI/gateway/node");
+    }
+    continue;
   }
+
+  if (/canary|canari/i.test(job.name) || /canari|non bloquant/i.test(body)) {
+    if (!allowsFailure(job)) {
+      failures.push("canari Windows sans continue-on-error: true : le portage complet reste expérimental");
+    }
+    if (!/cargo build --workspace/.test(body)) {
+      failures.push("canari Windows ne teste pas l'espace de travail complet : il ne prouve plus rien");
+    }
+    continue;
+  }
+
+  failures.push(`job « ${job.name} » cible Windows sans déclaration de périmètre (lite ou canari)`);
 }
 
 const blocking = jobs.find((job) => job.name === "test");
@@ -71,14 +96,17 @@ if (!blocking) {
   failures.push("job « test » ne cible plus Linux : la matrice a perdu sa base");
 }
 
-const resources = join(ROOT, "daemon/src/resources/mod.rs");
-if (!existsSync(resources) || !readFileSync(resources, "utf8").includes("compile_error!")) {
-  failures.push(
-    "daemon/src/resources/mod.rs ne contient plus de compile_error! : Windows est peut-être supportable, la CI doit être reconsidérée",
-  );
+const resources = existsSync(resourcesPath) ? readFileSync(resourcesPath, "utf8") : "";
+if (!/#\[cfg\(target_os = "windows"\)\]\s*pub fn create_platform/.test(resources)) {
+  failures.push("daemon/src/resources/mod.rs n'a pas de fabrique Windows bloquante");
+}
+if (!existsSync(windowsPath)) {
+  failures.push("daemon/src/resources/windows.rs absent : l'édition Windows lite n'a pas d'implémentation");
+} else if (!/impl Platform for WindowsPlatform/.test(readFileSync(windowsPath, "utf8"))) {
+  failures.push("WindowsPlatform n'implémente pas Platform : la fabrique Windows est une coquille vide");
 }
 
-if (!readFileSync(workflowPath, "utf8").includes("check-ci-honesty.mjs")) {
+if (!workflow.includes("check-ci-honesty.mjs")) {
   failures.push("le workflow ne lance pas ce contrôle : la porte ne se referme pas d'elle-même");
 }
 
@@ -89,5 +117,5 @@ if (failures.length) {
 }
 
 console.log(
-  `matrice honnête : ${jobs.length} jobs, Windows hors du job bloquant et autorisé à échouer (compile_error! toujours présent)`,
+  `matrice honnête : ${jobs.length} jobs, Windows lite bloquant et portage complet non bloquant`,
 );

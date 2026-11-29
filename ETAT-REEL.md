@@ -56,7 +56,7 @@ déchargé après SIGINT, aucun cgroup résiduel) ; IPC daemon `0600` ; smokes
 | 11 | Comptes / login / multi-appareils | Identité locale seulement |
 | 12 | Appairage par jeton porteur | MVP : 256 bits, TTL 5 min, usage unique — mais pas d'authentification mutuelle, HTTP sans TLS |
 | 13 | Dashboard global messages/fichiers | Compte seulement blocs/octets du nœud |
-| 14 | Gateway HTTPS publique intégrée | HTTP loopback uniquement |
+| 14 | Gateway HTTPS publique intégrée | HTTP loopback par défaut, jeton requis hors local, sans TLS |
 | 15 | Déploiement automatique Pages/Vercel/CF | Aucun workflow de déploiement |
 | 16 | Site généré depuis les docs | Fichiers statiques |
 | 17 | « Logs locaux uniquement, pas de serveur central » | **Trompeur** : le relais journalise les IP source |
@@ -92,7 +92,7 @@ partagées sur toutes les plateformes. »
 |---|---|---|---|---|
 | Linux | oui | 432 | `--isoler` systemd/cgroup v2 | **Supporté** |
 | macOS | oui | partiels | aucune | **Expérimental** |
-| Windows | portage | non testé runner | aucune | **Non supporté** |
+| Windows (lite) | oui, `windows-lite` + installateur non signé | build seul, tests non exécutés | aucune | **Expérimental — CLI/gateway/node, daemon absent** |
 
 ## 7. Réseau : ce qui est prouvé et ce qui ne l'est pas
 

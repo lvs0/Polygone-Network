@@ -3,6 +3,129 @@
 > Mis à jour par l'orchestrateur après chaque bloc de travail.
 > Ne jamais écrire ici une valeur non vérifiée.
 
+## Reprise — artefact installable 2.2.0-beta.1 — 2026-11-29
+
+| Champ | État vérifié |
+|---|---|
+| Base | `~/Polygone-canonical`, branche `mission/portal-v1`, HEAD `f6d4d37` ; arbre toujours modifié, aucun commit/merge/reset/push/tag |
+| Sauvegarde | `/home/lvs0/Ops/backups/polygon-install-20261129-105736` (`working-tree.diff`, `status.txt`, `head.txt`, `fresh-install-proof.sh.bak`, `dist-*.bak`, `dist-stage.bak`) avant toute édition |
+| Constat | l'ancien `dist/` (19 nov, SHA `b2d668…`) contenait des binaires trop anciens pour `compute-alpha.sh` : `unknown field 'worker'` ; `fresh-install-proof.sh` n'était pas exécutable |
+| Correction | `cargo build --release --workspace -j 1` avec rustc 1.98.1 (11 min 58 s) ; `chmod 755 scripts/fresh-install-proof.sh` (contenu inchangé) ; `scripts/compute-alpha.sh` envoie `worker` dans la requête `/fail`, comme l'exige `FailRequest` ; cible `make install-proof` ajoutée |
+| Artefact | `scripts/release-dry-run.sh` réécrit `dist/polygone-linux-x86_64.tar.gz` : 9 358 036 octets, SHA-256 `50d448f919d9d0bb70d6261eeaf246009732b29c951de229a164a228e9fedc7d`, 40 membres, 6 binaires, `web/` complet, altération détectée |
+| Preuve | `scripts/fresh-install-proof.sh` : **PROOF_OK** — installation réelle dans un préfixe vierge, 6 binaires + alias `polygone-client`, pool/job 4 tâches `succeeded`, 4 sorties vérifiées, fausse empreinte `400 integrity_mismatch` sans écriture, job négatif `failed` |
+| Portes | `cargo fmt --all -- --check`, `cargo clippy -j 1 --workspace --all-targets -- -D warnings`, `cargo test -j 1 --workspace --no-fail-fast` (**794/794**), `node scripts/check-docs.mjs --tests 794`, `node scripts/check-ci-honesty.mjs`, `scripts/test-installer.sh`, `p0-two-process.sh`, `portal-jobs-smoke.sh` avec les binaires release, `bash -n`, `git diff --check` : tous exit 0 |
+| Limites | worker et gateway sur le **même hôte physique** (processus séparés) ; pas de TLS, pas de sandbox OS, pas de preuve deux hôtes ; artefact local non publié ; `~/Projects/Polygone-real` laissé à l'autre agent |
+
+Preuve détaillée : `docs/proofs/P4-INSTALL-COMPUTE-ALPHA-2026-11-24.md` §8 et `docs/RELEASE-ARTIFACT.md` §5.
+
+## Alignement de véracité et preuves — 2026-11-28 (suite)
+
+| Champ | État vérifié |
+|---|---|
+| But | Fermer les suraffichages restants et rendre les preuves rejouables sans modifier le contrat Compute |
+| Sauvegarde | `/home/lvs0/Ops/backups/polygon-honesty-20261128-194157` (fichiers copiés avec leurs chemins relatifs, dont `ARCHITECTURE.md` et `scripts/portal-jobs-smoke.sh`) |
+| UI/docs | `crates/gateway/src/compute.rs` distingue le transport P0 prouvé de l'exécution Compute à prouver ; `web/portal.html`, `web/portal/i18n.js`, `web/portal/views.js`, `web/index.html`, `install.sh`, `README.md`, `docs/PORTAL.md`, `docs/architecture/API-CONTRACTS.md`, `ETAT-REEL.md` et `product/UI-API-MAPPING.md` indiquent loopback par défaut et jeton hors local ; l'emprunt pair-à-pair est relégué en avancé non prouvé, le parcours principal reste pool/job `polygone-node worker` |
+| Relais | `docs/THREAT-MODEL-SERVICES.md` décrit le handshake strict signé par défaut et `--allow-insecure-hello` comme interop uniquement ; `scripts/forensic-zero-log.sh` lance explicitement ce mode et garde la preuve zero-log |
+| Script | `scripts/portal-jobs-smoke.sh` ne pipe plus `curl` dans `grep -q` sous `pipefail` : les fichiers sont téléchargés puis vérifiés ; smoke PASS |
+| Compteurs | `ARCHITECTURE.md` re-mesurée : 55304 LOC, gateway 10140, 794 tests |
+| Preuves | `forensic-zero-log.sh` : `HELLO_OK`, fragment forwardé, aucun rejeu ; `portal-jobs-smoke.sh` : `PORTAL_JOBS_OK`, pool + membre + job sans digest, `succeeded`, sorties réelles |
+| Tests | `cargo fmt`, `cargo clippy -j 1 --workspace --all-targets -- -D warnings`, `cargo test -j 1 --workspace --no-fail-fast` (794/794), `node scripts/check-docs.mjs --tests 794`, `node scripts/check-ci-honesty.mjs`, `git diff --check` |
+| Limites | toujours pas de preuve deux hôtes physiques, pas de TLS, pas de quota OS vérifié ; aucun commit ni push |
+| Rollback | restaurer les fichiers depuis la sauvegarde ci-dessus ; aucune suppression ni reset |
+
+## Liaison au bail et véracité du MVP — 2026-11-28
+
+| Champ | État vérifié |
+|---|---|
+| Branche | `mission/portal-v1`, HEAD `f6d4d37`, arbre toujours modifié ; aucun commit, merge, reset, push ni tag |
+| Sauvegarde | `/home/lvs0/Ops/backups/polygon-review-20261128-161953` (`working-tree.diff`, `status.txt`, `head.txt`) avant toute édition |
+| Correction bloquante | `TaskRequest` et `FailRequest` exigent `worker` ; `JobStore::ensure_leased_worker` vérifie bail actif, identité, tâche et expiration avant toute transition ; un worker sans bail reçoit `409 invalid_transition` et n'écrit aucun état ; signature/jeton ne sont pas remplacés |
+| Test de sécurité | `jobs::tests::completion_requires_the_leased_worker` : le worker `node-b` est refusé, `node-a` titulaire du bail complète le job ; `8/8` tests `jobs::tests` réussis |
+| Véracité | `views.js`, `index.html`, `compute.html`, `compute.js`, `README.md`, `docs/PORTAL.md` et `ARCHITECTURE.md` corrigés : signature ML-DSA seulement avec exécuteur attaché, jobs vérifiés par BLAKE3, loopback par défaut avec jeton pour non-local, « — » pour état inconnu, pas de sandbox OS revendiqué |
+| Support | `scripts/support-bundle.sh` + cible `make support` ; bundle réel généré sous `/home/lvs0/Ops/support/polygone-support-20261128T152740Z` avec `report.txt`, `diagnostics.json` et archive `.tar.gz` ; secrets inventoriés comme présents mais non copiés |
+| Rust | `cargo test -j 1 --workspace --no-fail-fast` : **794 réussis, 0 échec** ; `cargo clippy -j 1 --workspace --all-targets -- -D warnings` : exit 0 ; `cargo fmt --all -- --check` : exit 0 |
+| Documents | `node scripts/check-docs.mjs --tests 794` : documents cohérents ; `node scripts/check-ci-honesty.mjs` : matrice honnête, 6 jobs, Windows hors job bloquant ; `git diff --check` : exit 0 |
+| Smoke | `make smoke` → `scripts/p0-two-process.sh` **PASS** : A `55c913f4…` → relais `127.0.0.1:27896` → B `8f929790…`, session `b3a06fc3744e93f3`, 7 fragments (4 suffisent), livraison authentifiée, `HELLO_DENIED auth_required`, aucun secret dans les trois journaux |
+| Limites | HTTP porteur sans TLS ; flag legacy `HELLO` documenté et cantonné au mode interop (section suivante) ; limites CPU/RAM/disque/pause/concurrence/placement majoritairement partielles ; aucun test sur second hôte physique |
+| Rollback | restaurer le working tree depuis la sauvegarde ci-dessus ; aucune suppression, aucun reset, aucun push |
+
+## Polygone TUI — console terminal réelle — 2026-11-24
+
+| Champ | État vérifié |
+|---|---|
+| Constat | aucune TUI d'administration : `crates/client/src/tui.rs` est un client de messagerie à deux commandes, et aucune surface terminal ne lisait pools/jobs/ressources. Le livrable J6 n'existait pas. |
+| Livré | crate `tui/` → binaire `polygone-tui` : écrans Vue, Calcul, Activité, Réglages, Aide ; neuf routes gateway ; résultats d'un job ; annulation confirmée d'un job non terminal ; `--once [--screen]` sans terminal. |
+| Vérité | un 503 devient « absent — code — détail » ; `null` → « aucune mesure » ; stockage non mesuré affiché comme tel ; job terminal non annulable ; l'en-tête distingue gateway joignable et daemon absent. |
+| Tests | workspace **793 réussis, 0 échec, 31 suites** ; `polygone-tui` **10 tests** ; Clippy `-D warnings` RC=0 ; fmt RC=0 |
+| Preuves | `scripts/tui-smoke.sh` → **TUI_SMOKE_OK** : pool `tui-lab` et job `tui alpha` (2/2 `succeeded`) affichés, daemon absent nommé, gateway arrêtée → « gateway injoignable », aucun zéro inventé ; `scripts/test-installer.sh` → PASS (six binaires) ; `release-dry-run.sh` → 39 membres, 6 binaires, altération détectée |
+| Packaging | `polygone-tui` ajouté à `install.sh`, `scripts/release-dry-run.sh`, fixtures `scripts/test-installer.sh`, README, `docs/TUI.md`, `docs/INDEX.md`, `ARCHITECTURE.md` |
+| Limites | pas de soumission de job dans la TUI ; HTTP en clair ; aucune preuve sur second hôte physique ni terminal mobile ; la TUI ne remplace ni Desktop ni PWA |
+
+## Portal Compute — pools et jobs réels — 2026-11-24
+
+| Champ | État vérifié |
+|---|---|
+| Branche | `mission/portal-v1`, HEAD `f6d4d37`, arbre modifié ; aucun commit, merge, reset, push ni tag |
+| Constat | le Portal ne lisait que `/api/v1/tasks` (API historique) : ni `/api/v1/pools` ni `/api/v1/jobs` n'étaient appelés — le premier produit Compute n'avait aucune surface de contrôle |
+| Livré | `web/portal/api.js` : routes `pools` et `jobs` ; `views.js` : sections **Pools privés** et **Jobs batch** ; `app.js` : création de pool, ajout de membre, soumission de job `echo`/`blake3`, lecture des résultats stockés, annulation confirmée. FR/EN, mêmes thèmes et mêmes états vides que le reste du Portal. |
+| Livré | `crates/gateway/src/jobs.rs` : `workload_digest` **facultatif** ; absent, il est dérivé par BLAKE3 des octets d'entrée, fourni il reste validé (64 hex). Le navigateur n'annonce donc jamais une empreinte qu'il n'a pas calculée. |
+| Tests | `cargo test --workspace --no-fail-fast -j 2` : **783 réussis, 0 échec, 30 suites** ; `cargo test -p polygone-gateway` vert (lib, jobs_api, jobs_worker, remote_worker, remote_compute, serve, local_api) ; `cargo fmt --all -- --check` RC=0 ; `node --check` app/views/api RC=0 |
+| Preuve réelle | `./scripts/portal-jobs-smoke.sh` RC=0 (`PORTAL_JOBS_OK`) : gateway réelle, corps exacts du Portal, job sans digest → digest dérivé `7510014c24b885e8…`, 2 tâches exécutées par le worker local, 2 sorties réellement stockées, job `succeeded`, liste relue |
+| Contrats | `docs/architecture/API-CONTRACTS.md` §2.7 (digest facultatif) et `docs/PORTAL.md` §4–5.4 mis à jour ; `CHANGELOG.md` |
+| Non démontré | second hôte physique : `cue-sandbox` est **hors ligne** (dernier contact il y a 13 h) ; aucun test navigateur ni appareil mobile ; pas d'isolation d'exécution, pas de transfert d'artefacts, pas de sélection par capacité |
+| Sauvegarde | arbre hors `.git` et `target` : `~/Ops/backups/polygone-canonical-worktree-20261124-212436.tar.gz` (17 Mo) |
+| Prochaine action | isolation d'exécution (runner) et transfert d'artefacts, puis re-prouver le parcours pool/job sur deux hôtes physiques quand `cue-sandbox` est joignable |
+
+## Reprise — corpus fondateur et sécurité Fabric Lab — 2026-11-24
+
+| Champ | État vérifié |
+|---|---|
+| Base fondatrice | `Downloads/Data Graph/state.db.bak`, ouverte SQLite en lecture seule : **179 273 messages**, **5 391 sessions**, dont 10 896 messages utilisateur ; l'ancienne extraction Polygone est un sous-ensemble filtré, pas la base complète |
+| Sources directes recoupées | Messages des 2026-05-10, 2026-06-18, 2026-07-18 et 2026-08-02 : produit simple/accessibilité, écosystème Drive/Msg/Hide/Mesh/Petals/Server, daemon universel et ressources résiduelles, contribution plafonnée, regroupement par latence, services développeurs ; les références Babel d'août 8 proviennent initialement de Cube et sont identifiées comme source inter-projets |
+| Provenance | `docs/knowledge/FOUNDER-EVIDENCE-STATE-DB-2026-11-24.md` : identifiants de messages et sessions ; distingue confirmation directe, extrait structuré à contextualiser, concept ouvert et projet séparé (NEP) |
+| Fabric Lab | Toujours isolé dans `polygone-fabric`, opt-in `--features lab`, non utilisé par une crate de production et non publié |
+| Garde réseau Fabric | `serve` refuse wildcard et IP publiques ; loopback par défaut ; LAN RFC1918, Tailscale 100.64/10 et IPv6 ULA seulement avec `--allow-insecure-remote` et avertissement explicite |
+| Tests Fabric | `cargo test -p polygone-fabric --features lab -j 1` : **38 réussis, 0 échec** (32 bibliothèque + 6 politique de bind) ; Clippy strict, fmt et diff-check : exit 0 |
+| Limite Fabric | Pas de TLS, authentification de la demande, anti-rejeu, sandbox OS, mesures réelles du daemon ou découverte Mesh ; le garde de bind réduit l'exposition accidentelle mais n'en fait pas un transport de production |
+| Second hôte | `cue-sandbox` répond aux pings Tailscale sur `100.99.15.112` ; Tailscale SSH et SSH classique sont refusés par la politique d'accès pour `lvs0`. Aucun contournement tenté, aucune exécution distante revendiquée |
+| Preuves ajoutées | `docs/security/FABRIC-LAB-BIND-POLICY-2026-11-24.md` et `docs/knowledge/FOUNDER-EVIDENCE-STATE-DB-2026-11-24.md` |
+
+## Reprise — preuve d'installation et Compute Alpha — 2026-11-24
+
+| Champ | État vérifié |
+|---|---|
+| Lignée | `~/Polygone-canonical`, branche `mission/portal-v1`, HEAD `f6d4d37` ; arbre toujours modifié, aucun commit/merge/reset/push/tag |
+| Correction bloquante | `install.sh` et `release-dry-run.sh` acceptent désormais les sous-dossiers web sûrs comme `web/portal/` sans accepter de lien ni de chemin hors allowlist |
+| Banc de preuve | `scripts/test-installer.sh` ajoute un cas positif de ressources imbriquées ; `scripts/fresh-install-proof.sh` isole son faux transport et ses artefacts dans un répertoire temporaire |
+| Nettoyage Compute | `scripts/compute-alpha.sh` prouve le refus sans écriture puis clôt le job négatif en `failed`, sans sortie |
+| Rust | `cargo test -p polygone-core -p polygone-gateway -j 1` : **223 tests réussis, 0 échec** (core 96, gateway 127) ; Clippy ciblé avec `-D warnings` : exit 0 |
+| Packaging | `scripts/release-dry-run.sh` : archive 2.1.0 de test, 38 entrées, 5 binaires + 31 fichiers web, SHA-256 vérifié, altération détectée |
+| Installation E2E | `scripts/fresh-install-proof.sh` : **PROOF_OK**, vrai `install.sh` dans un préfixe temporaire, cinq binaires vérifiés, configuration générée, archive hostile refusée |
+| Compute E2E | quatre tâches `blake3` exécutées par le worker installé dans un processus séparé ; sorties vérifiées par gateway et CLI ; fausse empreinte = HTTP 400, zéro sortie persistée, job négatif terminé en `failed` |
+| Non démontré | exécution sur un **deuxième hôte physique** ; à la reprise suivante, `cue-sandbox` répondait aux pings Tailscale mais l'ACL refusait SSH sous `lvs0`. Pas de sandbox, de limites CPU/RAM effectives, de placement par capacité ni de TLS prouvés |
+| Portée | artefact construit depuis `target/debug`, pas un build optimisé/publié ; aucun `cargo test --workspace`, tag, push ou publication |
+
+Preuve détaillée : `docs/proofs/P4-INSTALL-COMPUTE-ALPHA-2026-11-24.md`.
+
+## Compute Alpha — worker distant et résultat vérifié — 2026-11-23
+
+
+| Champ | Valeur vérifiée |
+|---|---|
+| Branche | `mission/portal-v1` (= `main`, `4366672`) |
+| Constat | `POST /api/v1/jobs/{id}/complete` n'acceptait que `task_id` : un worker d'un autre hôte n'avait **aucun moyen** de rendre un résultat ; la gateway n'écoutait qu'en boucle locale, sans authentification |
+| Livré | `crates/gateway/src/jobs.rs` : `TaskRequest` porte `output_hex`/`blake3`/`output_len` ; la gateway **recalcule** BLAKE3 sur les octets reçus et refuse `400 integrity_mismatch` (empreinte sans octets, octets hors `max_output_bytes`, écart d'empreinte, écart de longueur) — aucune écriture d'état dans ces cas |
+| Livré | `crates/gateway/src/http_client.rs` : client HTTP/1.1 avec jeton porteur, refuse `https://` explicitement, réponse tronquée = erreur, jeton masqué dans `Debug` |
+| Livré | `crates/gateway/src/remote.rs` : worker distant — bail, acquittement, démarrage, exécution locale, `complete` avec sortie, `fail` motivé |
+| Livré | `crates/gateway/src/bin/polygone-node.rs` (binaire `polygone-node`) : `worker`, `pool-create`, `pool-list`, `pool-add-member`, `submit`, `status`, `wait`, `result` ; `result` recalcule les empreintes localement et sort en 1 si écart |
+| Livré | `POLYGONE_GATEWAY_TOKEN` → `/api/v1/*` exige `Bearer`, comparaison à longueur constante ; écoute non locale acceptée **seulement** avec un jeton de 32 caractères minimum |
+| Livré | `scripts/compute-alpha.sh` : une commande, gateway réelle + worker dans un processus séparé + 4 tâches + empreintes recalculées |
+| Tests | `cargo test -p polygone-gateway -j 2` : **127 tests, 0 échec** (lib 94, main 3, jobs_api 4, jobs_worker 2, local_api 14, remote_compute 1, remote_worker 4, serve 5) |
+| Portes | `cargo fmt --all` RC=0 ; `clippy -p polygone-gateway --all-targets -D warnings` RC=0 |
+| Preuve réelle | `./scripts/compute-alpha.sh` RC=0 (`PROOF_OK`, job `job_36f0bca9…3354`, 4 sorties `48b14474…898c`) **et** `POLYGONE_GATEWAY_ADDR=100.65.62.54:18089 ./scripts/compute-alpha.sh` RC=0 — `docs/proofs/P3-COMPUTE-ALPHA-2026-11-23.md` |
+| Contrat | `docs/architecture/API-CONTRACTS.md` §2.8 |
+| Non démontré | **exécution sur un second hôte physique** : `cue-sandbox` est en ligne (`100.99.15.112`) mais Tailscale SSH y exige une vérification interactive, non satisfaisable en session non interactive ; aucun contournement tenté. Pas d'isolation d'exécution, pas de TLS, pas de sélection par capacité, une tâche à la fois par job |
+
 ## Boucle de job fermée — worker local — 2026-11-22
 
 | Champ | Valeur vérifiée |

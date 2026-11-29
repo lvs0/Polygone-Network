@@ -1,8 +1,14 @@
-# Polygone — vision réalignée (document d'autorité)
+# Polygone — vision réalignée (document historique)
 
+> **Document historique, clarifié le 2026-11-22.** La direction fondatrice en
+> vigueur est `docs/FOUNDER-DIRECTION-2026-11-22.md`. Le pool privé Compute du
+> reset produit est une tranche MVP possible, pas la définition finale de Polygone.
+> Ce document conserve des principes et décisions historiques utiles ; les preuves
+> du comportement réel restent dans `ETAT-REEL.md` et `STATE.md`.
+>
 > Ce document remplace les visions contradictoires présentes dans le corpus
 > (`VISION_CANONIQUE.md`, `VISION-COMPLETE.md`, `VISION-RECONSTRUITE-ET-ETAT-REEL.md`,
-> `MANIFESTO.md`, `whitepaper.md`). En cas de désaccord, **celui-ci gagne.**
+> `MANIFESTO.md`, `whitepaper.md`). En cas de désaccord sur l’identité produit, la direction fondatrice du 2026-11-22 prévaut.
 > Il ne décrit pas ce que le code fait — pour ça, voir `ETAT-REEL.md`.
 > Il décrit ce que le projet décide d'être, et dans quel ordre.
 

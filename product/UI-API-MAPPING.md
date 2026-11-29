@@ -178,4 +178,4 @@ un bouton mort.
 
 Coque PWA : `sw.js` version `polygone-v4` (2026-11-20, écran Réseau), nouveaux
 fichiers précachés ; les réponses API ne sont jamais mises en cache. Démarrage :
-`polygone-gateway --site-dir ./web` (loopback uniquement).
+`polygone-gateway --site-dir ./web` (loopback par défaut, jeton requis hors local).

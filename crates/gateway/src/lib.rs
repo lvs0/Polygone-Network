@@ -32,9 +32,11 @@ mod compute;
 pub mod diagnostics;
 pub mod events;
 pub mod http;
+pub mod http_client;
 pub mod jobs;
 pub mod local;
 pub mod relay;
+pub mod remote;
 pub mod routes;
 pub mod static_files;
 pub mod status;
@@ -69,6 +71,9 @@ const MAX_REQUEST_TARGET_BYTES: usize = 2048;
 pub const PAIR_TOKEN_TTL_SECS: u64 = 300;
 /// Bound the number of pending bearer tokens held in process memory.
 pub const MAX_PENDING_PAIRINGS: usize = 4096;
+/// Longueur minimale d'un jeton d'API : 32 caractères, soit 128 bits si le
+/// jeton est tiré uniformément. Un secret plus court est refusé.
+pub const MIN_API_TOKEN_LEN: usize = 32;
 
 /// Demande d'appairage envoyée par un appareil.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -122,6 +127,10 @@ pub struct Gateway {
     pub tasks: tasks::TaskStore,
     /// Pools privés et jobs batch : le plan de contrôle produit du reset.
     pub jobs: jobs::JobStore,
+    /// Jeton porteur exigé sur `/api/v1/*` quand il est défini. `None` = mode
+    /// historique de boucle locale, sans authentification ; le serveur refuse
+    /// alors toute écoute non locale.
+    pub api_token: Option<String>,
     /// Instant de démarrage, en secondes Unix : sert à un uptime mesuré.
     pub started_at: u64,
     /// Chemins des données locales (identité, configuration, socket daemon),
@@ -218,6 +227,7 @@ impl Gateway {
                 None => tasks::TaskStore::new(None).with_events(events.clone()),
             },
             jobs: jobs::JobStore::new(jobs_file).with_events(events.clone()),
+            api_token: None,
             persist_lock: Arc::new(tokio::sync::Mutex::new(())),
             started_at: now_secs(),
             local: local::LocalPaths::default(),
@@ -230,6 +240,13 @@ impl Gateway {
     /// conventions du client et du daemon, il ne s'invente pas.
     pub fn with_local(mut self, local: local::LocalPaths) -> Self {
         self.local = local;
+        self
+    }
+
+    /// Exige un jeton porteur sur `/api/v1/*`. Le site statique et `/healthz`
+    /// restent lisibles sans secret : ils ne portent aucune donnée privée.
+    pub fn with_api_token(mut self, token: Option<String>) -> Self {
+        self.api_token = token.filter(|value| !value.is_empty());
         self
     }
 
@@ -276,7 +293,8 @@ impl Gateway {
 
     /// Lie `addr` puis sert jusqu'à la fin du process.
     pub async fn run(addr: &str, site_dir: PathBuf) -> Result<()> {
-        let address = validate_loopback_addr(addr)?;
+        let api_token = configured_api_token();
+        let address = validate_bind_addr(addr, api_token.as_deref())?;
         let nodes_file = default_nodes_path();
         match &nodes_file {
             Some(path) => info!("⬡ gateway : heartbeat persisté dans {}", path.display()),
@@ -288,8 +306,23 @@ impl Gateway {
             None => log::warn!("⬡ gateway : aucun HOME — tâches en mémoire seulement"),
         }
         let listener = TcpListener::bind(address).await?;
-        info!("⬡ gateway : HTTP local sur {address}");
-        Self::serve_with_state(listener, site_dir, nodes_file, tasks_file).await
+        if api_token.is_some() {
+            info!("⬡ gateway : HTTP sur {address} — API authentifiée par jeton");
+        } else {
+            info!("⬡ gateway : HTTP local sur {address}");
+        }
+        Self::serve_with_options(
+            listener,
+            site_dir,
+            ServeOptions {
+                nodes_file,
+                tasks_file,
+                jobs_file: default_jobs_path(),
+                api_token,
+                local_worker: local_worker_identity(),
+            },
+        )
+        .await
     }
 
     /// Sert sur une socket déjà liée. Séparer le bind du service évite les
@@ -317,18 +350,52 @@ impl Gateway {
         nodes_file: Option<PathBuf>,
         tasks_file: Option<PathBuf>,
     ) -> Result<()> {
+        Self::serve_with_options(
+            listener,
+            site_dir,
+            ServeOptions {
+                nodes_file,
+                tasks_file,
+                jobs_file: default_jobs_path(),
+                api_token: configured_api_token(),
+                local_worker: local_worker_identity(),
+            },
+        )
+        .await
+    }
+
+    /// Sert avec un jeton d'API et un worker local choisis explicitement.
+    ///
+    /// Séparer ces deux décisions de l'environnement garde les tests
+    /// hermétiques (aucune variable globale) et empêche un worker local non
+    /// voulu de voler le bail d'un worker distant.
+    pub async fn serve_with_options(
+        listener: TcpListener,
+        site_dir: PathBuf,
+        options: ServeOptions,
+    ) -> Result<()> {
+        let ServeOptions {
+            nodes_file,
+            tasks_file,
+            jobs_file,
+            api_token,
+            local_worker,
+        } = options;
         let address = listener.local_addr()?;
-        if !address.ip().is_loopback() {
-            bail!(
-                "Gateway HTTP sans TLS/authentification mutuelle : écoute publique refusée ({address}); utilisez une adresse loopback"
-            );
-        }
-        let jobs_file = default_jobs_path();
         match &jobs_file {
             Some(path) => info!("⬡ gateway : pools/jobs persistés dans {}", path.display()),
             None => log::warn!("⬡ gateway : aucun HOME — pools/jobs en mémoire seulement"),
         }
-        let gateway = Self::with_state_files_and_jobs(site_dir, nodes_file, tasks_file, jobs_file);
+        let gateway = Self::with_state_files_and_jobs(site_dir, nodes_file, tasks_file, jobs_file)
+            .with_api_token(api_token);
+        if !address.ip().is_loopback() && gateway.api_token.is_none() {
+            bail!(
+                "Gateway HTTP sans TLS : écoute non locale refusée ({address}) ; définissez POLYGONE_GATEWAY_TOKEN pour authentifier l'API, ou utilisez 127.0.0.1"
+            );
+        }
+        if gateway.api_token.is_some() {
+            info!("⬡ gateway : écoute sur {address} — API authentifiée par jeton");
+        }
         let recovered = gateway.tasks.recover(now_secs()).await;
         if recovered > 0 {
             info!("⬡ gateway : {recovered} tâche(s) reprise(s) après arrêt");
@@ -340,12 +407,7 @@ impl Gateway {
         // Sans worker, un job soumis restait `queued` pour toujours. Il est
         // actif par défaut sur une installation locale ; `POLYGONE_GATEWAY_WORKER=0`
         // le désactive quand seuls d'autres hôtes doivent exécuter.
-        if std::env::var("POLYGONE_GATEWAY_WORKER")
-            .map(|value| value != "0")
-            .unwrap_or(true)
-        {
-            let identity = std::env::var("POLYGONE_GATEWAY_WORKER_ID")
-                .unwrap_or_else(|_| "gateway-local".to_string());
+        if let Some(identity) = local_worker {
             info!("⬡ gateway : worker local « {identity} » actif");
             let worker = worker::LocalWorker::new(gateway.jobs.clone(), identity);
             tokio::spawn(async move {
@@ -449,19 +511,58 @@ impl Gateway {
     }
 }
 
-/// Le Gateway est un service de développement/local tant qu'il n'a pas TLS
-/// et authentification mutuelle. Refuser les binds publics même si l'adresse
-/// a été fournie explicitement par variable d'environnement.
-fn validate_loopback_addr(value: &str) -> Result<std::net::SocketAddr> {
+/// Ce qu'un serveur doit savoir avant d'accepter la première connexion.
+///
+/// Les chemins sont explicites et `None` signifie « mémoire seulement » : une
+/// suite de tests ne doit jamais écrire dans `$HOME` par accident, et deux
+/// gateways de test ne doivent jamais partager un fichier d'état.
+#[derive(Debug, Clone, Default)]
+pub struct ServeOptions {
+    pub nodes_file: Option<PathBuf>,
+    pub tasks_file: Option<PathBuf>,
+    pub jobs_file: Option<PathBuf>,
+    pub api_token: Option<String>,
+    pub local_worker: Option<String>,
+}
+
+/// Jeton d'API configuré pour cette gateway, s'il y en a un.
+fn configured_api_token() -> Option<String> {
+    std::env::var("POLYGONE_GATEWAY_TOKEN")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+}
+
+/// Identité du worker local, ou `None` si `POLYGONE_GATEWAY_WORKER=0`.
+fn local_worker_identity() -> Option<String> {
+    match std::env::var("POLYGONE_GATEWAY_WORKER") {
+        Ok(value) if value == "0" => None,
+        _ => Some(
+            std::env::var("POLYGONE_GATEWAY_WORKER_ID")
+                .unwrap_or_else(|_| "gateway-local".to_string()),
+        ),
+    }
+}
+
+/// Le Gateway n'a ni TLS ni authentification mutuelle. Il n'écoute donc pas
+/// hors de la boucle locale, **sauf** si un jeton d'API est configuré : l'API
+/// est alors authentifiée, et l'utilisateur a explicitement choisi d'exposer
+/// un port sur son réseau de confiance (tailnet, LAN privé).
+fn validate_bind_addr(value: &str, token: Option<&str>) -> Result<std::net::SocketAddr> {
     let address: std::net::SocketAddr = value
         .parse()
         .map_err(|_| anyhow::anyhow!("adresse Gateway invalide : {value}"))?;
-    if !address.ip().is_loopback() {
-        bail!(
-            "Gateway HTTP sans TLS/authentification mutuelle : écoute publique refusée ({address}); utilisez 127.0.0.1 ou [::1]"
-        );
+    if address.ip().is_loopback() {
+        return Ok(address);
     }
-    Ok(address)
+    match token {
+        Some(token) if token.len() >= MIN_API_TOKEN_LEN => Ok(address),
+        Some(_) => bail!(
+            "jeton d'API trop court ({MIN_API_TOKEN_LEN} caractères minimum) : une écoute non locale avec un secret faible est refusée"
+        ),
+        None => bail!(
+            "Gateway HTTP sans TLS/authentification : écoute non locale refusée ({address}) ; définissez POLYGONE_GATEWAY_TOKEN, ou utilisez 127.0.0.1 ou [::1]"
+        ),
+    }
 }
 
 #[derive(Debug)]
@@ -660,11 +761,21 @@ mod tests {
 
     #[test]
     fn gateway_accepts_only_loopback_bind_addresses() {
-        assert!(validate_loopback_addr("127.0.0.1:8088").is_ok());
-        assert!(validate_loopback_addr("[::1]:8088").is_ok());
-        assert!(validate_loopback_addr("0.0.0.0:8088").is_err());
-        assert!(validate_loopback_addr("192.0.2.10:8088").is_err());
-        assert!(validate_loopback_addr("localhost:8088").is_err());
+        assert!(validate_bind_addr("127.0.0.1:8088", None).is_ok());
+        assert!(validate_bind_addr("[::1]:8088", None).is_ok());
+        assert!(validate_bind_addr("0.0.0.0:8088", None).is_err());
+        assert!(validate_bind_addr("192.0.2.10:8088", None).is_err());
+        assert!(validate_bind_addr("localhost:8088", None).is_err());
+    }
+
+    #[test]
+    fn a_non_local_bind_requires_a_real_token() {
+        let token = "jeton-de-test-0123456789abcdef0123456789abcdef";
+        assert!(validate_bind_addr("100.99.15.112:8088", Some(token)).is_ok());
+        assert!(validate_bind_addr("100.99.15.112:8088", None).is_err());
+        assert!(validate_bind_addr("100.99.15.112:8088", Some("court")).is_err());
+        // Une adresse locale n'exige rien : mode historique préservé.
+        assert!(validate_bind_addr("127.0.0.1:8088", None).is_ok());
     }
 
     #[test]

@@ -1,830 +1,355 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="fr">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Polygone — L'information n'existe pas. Elle traverse.</title>
-  <meta name="description" content="Post-quantum ephemeral transit network. ML-KEM-1024 · Shamir 4-of-7 · No server sees the message.">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Polygone — la confidentialité et le calcul, sans plateforme au milieu</title>
+  <meta name="description" content="Polygone rend la confidentialité, les ressources informatiques et les services décentralisés accessibles à tous. Local-first, AGPL-3.0, sans compte ni télémétrie.">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#0f172a">
   <link rel="manifest" href="./manifest.webmanifest">
-  <meta name="theme-color" content="#030306">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><polygon points='50,5 95,27.5 95,72.5 50,95 5,72.5 5,27.5' fill='%23000' stroke='%23fff' stroke-width='5'/><text x='50' y='62' font-size='38' text-anchor='middle' fill='%23fff'>⬡</text></svg>">
-  <style>
-    /* ── RESET ── */
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    html { scroll-behavior: smooth; }
-
-    /* ── TOKENS ── */
-    :root {
-      --bg: #030306;
-      --surface: #0c0c14;
-      --border: #1e1e30;
-      --accent: #7c3aed;
-      --accent-bright: #a78bfa;
-      --accent-glow: rgba(124, 58, 237, 0.25);
-      --text: #e2e2f0;
-      --text-muted: #6b6b8a;
-      --green: #10b981;
-      --green-dim: #065f46;
-      --red: #ef4444;
-      --yellow: #f59e0b;
-      --font: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace;
-      --radius: 8px;
-    }
-
-    /* ── BASE ── */
-    body {
-      background: var(--bg);
-      color: var(--text);
-      font-family: var(--font);
-      font-size: 14px;
-      line-height: 1.7;
-      overflow-x: hidden;
-    }
-
-    a { color: var(--accent-bright); text-decoration: none; }
-    a:hover { text-decoration: underline; }
-
-    /* ── SCROLLBAR ── */
-    ::-webkit-scrollbar { width: 6px; }
-    ::-webkit-scrollbar-track { background: var(--bg); }
-    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
-    ::-webkit-scrollbar-thumb:hover { background: var(--accent); }
-
-    /* ── LAYOUT ── */
-    .container {
-      max-width: 960px;
-      margin: 0 auto;
-      padding: 0 24px;
-    }
-
-    section { padding: 80px 0; }
-    section + section { border-top: 1px solid var(--border); }
-
-    /* ── HEADER ── */
-    header {
-      padding: 80px 0;
-      text-align: center;
-      position: relative;
-      overflow: hidden;
-    }
-    header::before {
-      content: '';
-      position: absolute;
-      inset: 0;
-      background: radial-gradient(ellipse 60% 50% at 50% 0%, var(--accent-glow), transparent 70%);
-      pointer-events: none;
-    }
-
-    .logo-hex {
-      font-size: 80px;
-      line-height: 1;
-      color: var(--accent-bright);
-      text-shadow: 0 0 60px var(--accent-glow), 0 0 120px var(--accent-glow);
-      animation: pulse 4s ease-in-out infinite;
-    }
-    @keyframes pulse {
-      0%, 100% { opacity: 1; text-shadow: 0 0 60px var(--accent-glow), 0 0 120px var(--accent-glow); }
-      50% { opacity: 0.85; text-shadow: 0 0 40px var(--accent-glow), 0 0 80px var(--accent-glow); }
-    }
-
-    .logo-name {
-      font-size: 42px;
-      font-weight: 700;
-      letter-spacing: 0.2em;
-      margin-top: 16px;
-      color: #fff;
-    }
-
-    .logo-tagline {
-      font-size: 18px;
-      color: var(--text-muted);
-      margin-top: 8px;
-      font-style: italic;
-      font-family: Georgia, serif;
-    }
-    .logo-tagline-footnote {
-      font-size: 12px;
-      color: var(--accent-bright);
-      margin-top: 4px;
-      font-family: var(--font);
-      letter-spacing: 0.02em;
-    }
-
-    .logo-sub {
-      font-size: 11px;
-      color: var(--text-muted);
-      margin-top: 24px;
-      letter-spacing: 0.05em;
-    }
-    .logo-sub span { color: var(--accent-bright); }
-
-    /* Badges */
-    .badges {
-      display: flex;
-      justify-content: center;
-      gap: 16px;
-      margin-top: 28px;
-      flex-wrap: wrap;
-    }
-    .badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 4px 12px;
-      border: 1px solid var(--border);
-      border-radius: 20px;
-      font-size: 11px;
-      color: var(--text-muted);
-    }
-    .badge-dot {
-      width: 6px; height: 6px;
-      border-radius: 50%;
-      background: var(--green);
-      box-shadow: 0 0 6px var(--green);
-    }
-    .badge-dot.yellow { background: var(--yellow); box-shadow: 0 0 6px var(--yellow); }
-    .badge-dot.purple { background: var(--accent-bright); box-shadow: 0 0 6px var(--accent-bright); }
-
-    /* ── CTA ── */
-    .cta-row {
-      display: flex;
-      justify-content: center;
-      gap: 16px;
-      margin-top: 36px;
-      flex-wrap: wrap;
-    }
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 10px 24px;
-      border-radius: var(--radius);
-      font-size: 13px;
-      font-family: var(--font);
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.15s ease;
-      border: none;
-    }
-    .btn-primary {
-      background: var(--accent);
-      color: #fff;
-    }
-    .btn-primary:hover {
-      background: var(--accent-bright);
-      transform: translateY(-1px);
-      box-shadow: 0 8px 24px var(--accent-glow);
-      text-decoration: none;
-    }
-    .btn-secondary {
-      background: transparent;
-      color: var(--text-muted);
-      border: 1px solid var(--border);
-    }
-    .btn-secondary:hover {
-      border-color: var(--accent);
-      color: var(--text);
-      text-decoration: none;
-    }
-
-    /* ── MANIFEST ── */
-    .manifest {
-      text-align: center;
-    }
-    .manifest-quote {
-      font-size: clamp(20px, 3vw, 30px);
-      color: #fff;
-      font-weight: 300;
-      font-family: Georgia, serif;
-      font-style: italic;
-      max-width: 640px;
-      margin: 0 auto 20px;
-      line-height: 1.5;
-    }
-    .manifest-source {
-      font-size: 11px;
-      color: var(--text-muted);
-    }
-
-    /* ── DIAGRAM ── */
-    .diagram {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 28px;
-      font-size: 12px;
-      line-height: 1.5;
-      overflow-x: auto;
-      color: var(--text-muted);
-    }
-    .diagram .line { display: block; }
-    .diagram .hi { color: var(--accent-bright); }
-    .diagram .green { color: var(--green); }
-    .diagram .red { color: var(--red); }
-    .diagram .yellow { color: var(--yellow); }
-    .diagram .white { color: var(--text); }
-    .diagram .comment { color: #444; font-style: italic; }
-
-    /* ── CRYPTO ── */
-    .crypto-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-      gap: 16px;
-    }
-    .crypto-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 20px;
-    }
-    .crypto-card .algo {
-      font-size: 16px;
-      font-weight: 700;
-      color: #fff;
-    }
-    .crypto-card .standard {
-      font-size: 10px;
-      color: var(--accent-bright);
-      margin-top: 2px;
-      font-family: var(--font);
-    }
-    .crypto-card .purpose {
-      font-size: 12px;
-      color: var(--text-muted);
-      margin-top: 8px;
-    }
-    .crypto-card .status {
-      font-size: 10px;
-      margin-top: 8px;
-      color: var(--green);
-    }
-    .crypto-card .status::before {
-      content: '✓ ';
-    }
-
-    /* ── TUI PREVIEW ── */
-    .tui-frame {
-      background: #0a0a0f;
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      overflow: hidden;
-    }
-    .tui-bar {
-      background: #111;
-      padding: 8px 12px;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      border-bottom: 1px solid var(--border);
-    }
-    .tui-dot { width: 10px; height: 10px; border-radius: 50%; }
-    .tui-dot.r { background: #ff5f56; }
-    .tui-dot.y { background: #ffbd2e; }
-    .tui-dot.g { background: #27c93f; }
-    .tui-title { margin-left: 8px; font-size: 11px; color: var(--text-muted); }
-    .tui-body {
-      padding: 16px;
-      font-size: 11px;
-      line-height: 1.6;
-      color: #888;
-      white-space: pre;
-      overflow-x: auto;
-    }
-    .tui-body .bright { color: #ccc; }
-    .tui-body .accent { color: var(--accent-bright); }
-    .tui-body .green { color: var(--green); }
-    .tui-body .yellow { color: var(--yellow); }
-    .tui-body .red { color: var(--red); }
-
-    /* ── FEATURES ── */
-    .features-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-      gap: 1px;
-      background: var(--border);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      overflow: hidden;
-    }
-    .feature {
-      background: var(--surface);
-      padding: 24px;
-    }
-    .feature-icon {
-      font-size: 24px;
-      margin-bottom: 12px;
-    }
-    .feature-title {
-      font-size: 14px;
-      font-weight: 600;
-      color: #fff;
-      margin-bottom: 8px;
-    }
-    .feature-desc {
-      font-size: 12px;
-      color: var(--text-muted);
-      line-height: 1.6;
-    }
-
-    /* ── STATUS BADGES (Phase 2 — honest site) ── */
-    .feat-badge {
-      font-size: 10px;
-      padding: 2px 6px;
-      border-radius: 4px;
-      margin-left: 8px;
-      vertical-align: middle;
-      border: 1px solid var(--border);
-      font-weight: normal;
-      letter-spacing: 0.05em;
-      text-transform: uppercase;
-    }
-    .feat-badge.live { color: var(--green); border-color: var(--green-dim); background: rgba(16, 185, 129, 0.1); }
-    .feat-badge.wip  { color: var(--yellow); border-color: rgba(245, 158, 11, 0.3); background: rgba(245, 158, 11, 0.1); }
-    .feat-badge.plan { color: var(--text-muted); border-color: var(--border); background: var(--surface); }
-
-    /* ── INSTALL ── */
-    .install-block {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      overflow: hidden;
-    }
-    .install-header {
-      padding: 12px 20px;
-      border-bottom: 1px solid var(--border);
-      font-size: 12px;
-      color: var(--text-muted);
-    }
-    .install-header span { color: var(--accent-bright); }
-    pre {
-      padding: 20px;
-      font-size: 13px;
-      overflow-x: auto;
-      color: var(--text-muted);
-    }
-    pre .prompt { color: var(--accent-bright); }
-    pre .cmd { color: var(--text); }
-    pre .comment { color: #444; font-style: italic; }
-    pre .output { color: var(--green); }
-
-    /* ── FOOTER ── */
-    footer {
-      border-top: 1px solid var(--border);
-      padding: 40px 0;
-      text-align: center;
-    }
-    .footer-license {
-      font-size: 12px;
-      color: var(--text-muted);
-      margin-top: 8px;
-    }
-    .footer-links {
-      display: flex;
-      justify-content: center;
-      gap: 24px;
-      margin-top: 16px;
-    }
-    .footer-links a {
-      font-size: 12px;
-      color: var(--text-muted);
-    }
-    .footer-links a:hover { color: var(--text); }
-
-    /* ── SECTION TITLE ── */
-    .section-eyebrow {
-      font-size: 10px;
-      letter-spacing: 0.2em;
-      color: var(--accent-bright);
-      text-transform: uppercase;
-      margin-bottom: 8px;
-    }
-    .section-title {
-      font-size: 28px;
-      font-weight: 700;
-      color: #fff;
-      margin-bottom: 8px;
-    }
-    .section-sub {
-      font-size: 14px;
-      color: var(--text-muted);
-      max-width: 540px;
-    }
-
-    /* ── RESPONSIVE ── */
-    @media (max-width: 600px) {
-      .logo-name { font-size: 28px; letter-spacing: 0.1em; }
-      .logo-hex { font-size: 56px; }
-      .logo-tagline { font-size: 15px; }
-      .logo-tagline-footnote { font-size: 10px; letter-spacing: 0; line-height: 1.5; }
-      .section-title { font-size: 22px; }
-      pre { font-size: 11px; }
-    }
-
-    /* ── SCROLL REVEAL ── */
-    .reveal {
-      opacity: 0;
-      transform: translateY(20px);
-      transition: opacity 0.6s ease, transform 0.6s ease;
-    }
-    .reveal.visible {
-      opacity: 1;
-      transform: translateY(0);
-    }
-
-    /* ── FOOTER ── */
-    .footer-bottom {
-      padding: 12px 0;
-      border-top: 1px solid var(--border);
-      margin-top: 60px;
-    }
-  </style>
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./site.css">
+  <link rel="stylesheet" href="./motion.css">
 </head>
 <body>
+  <a class="skip-link" href="#main">Aller au contenu</a>
 
-<!-- ═══════════════════════════════════════════════════════════
-     HEADER
-═══════════════════════════════════════════════════════════ -->
-<header>
-  <div class="container">
-    <div class="logo-hex">⬡</div>
-    <div class="logo-name">POLYGONE</div>
-    <div class="logo-tagline">L'information n'existe pas. Elle traverse.</div>
-    <div class="logo-tagline-footnote">— aucun fragment reconstructible sans 4-of-7 fragments Shamir pendant le TTL —</div>
-    <div class="logo-sub">
-      Post-quantum ephemeral transit network · ML-KEM-1024 · Shamir 4-of-7 · AES-256-GCM · BLAKE3
-    </div>
-
-    <div class="badges">
-      <div class="badge"><div class="badge-dot"></div>v2.0.0-rc1</div>
-      <div class="badge"><div class="badge-dot purple"></div>Rust 2021</div>
-      <div class="badge"><div class="badge-dot yellow"></div>No investors</div>
-      <div class="badge"><div class="badge-dot"></div>No token</div>
-      <div class="badge"><div class="badge-dot"></div>MIT</div>
-    </div>
-
-    <div class="cta-row">
-      <a href="https://github.com/lvs0/Polygone-Network" class="btn btn-primary" target="_blank">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.477 2 2 6.477 2 12c0 4.42 2.865 8.166 6.839 9.489.5.092.682-.217.682-.482 0-.237-.008-.866-.013-1.7-2.782.603-3.369-1.342-3.369-1.342-.454-1.155-1.11-1.462-1.11-1.462-.908-.62.069-.608.069-.608 1.003.07 1.531 1.03 1.531 1.03.892 1.529 2.341 1.087 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.11-4.555-4.943 0-1.091.39-1.984 1.029-2.683-.103-.253-.446-1.27.098-2.647 0 0 .84-.269 2.75 1.025A9.578 9.578 0 0 1 12 6.836a9.59 9.59 0 0 1 2.504.337c1.909-1.294 2.747-1.025 2.747-1.025.546 1.377.203 2.394.1 2.647.64.699 1.028 1.592 1.028 2.683 0 3.842-2.339 4.687-4.566 4.935.359.309.678.919.678 1.852 0 1.336-.012 2.415-.012 2.743 0 .267.18.578.688.48C19.138 20.163 22 16.418 22 12c0-5.523-4.477-10-10-10z"/></svg>
-        Source
+  <header class="site-head">
+    <div class="wrap site-head__inner">
+      <a class="brand" href="./index.html">
+        <span class="brand__mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="26" height="26" fill="none">
+            <polygon points="16,2 30,10 30,22 16,30 2,22 2,10" stroke="currentColor" stroke-width="1.8"/>
+            <polygon points="16,9 23.5,13.2 23.5,21.8 16,26 8.5,21.8 8.5,13.2" stroke="currentColor" stroke-width="1" opacity=".55"/>
+          </svg>
+        </span>
+        POLYGONE
       </a>
-      <a href="#install" class="btn btn-secondary">
-        ↓ Install
-      </a>
+      <nav class="site-nav" aria-label="Sections">
+        <a href="#produit">Produit</a>
+        <a href="#architecture">Architecture</a>
+        <a href="#limites">Limites</a>
+        <a href="#installer">Installer</a>
+        <a href="#docs">Documents</a>
+      </nav>
+      <a class="btn btn--primary" href="./portal.html">Ouvrir le Portal</a>
     </div>
-  </div>
-</header>
+  </header>
 
-<!-- ═══════════════════════════════════════════════════════════
-     MANIFEST
-═══════════════════════════════════════════════════════════ -->
-<section>
-  <div class="container manifest reveal">
-    <div class="section-eyebrow">The principle</div>
-    <blockquote class="manifest-quote">
-      "No server sees the message.<br>
-      No observer can prove a message existed."
-    </blockquote>
-    <p class="manifest-source">
-      — MIT License. Pas d'investisseurs. Pas de token. Pas de télémétrie.
-    </p>
-  </div>
-</section>
-
-<!-- ═══════════════════════════════════════════════════════════
-     HOW IT WORKS
-═══════════════════════════════════════════════════════════ -->
-<section>
-  <div class="container reveal">
-    <div class="section-eyebrow">How it works</div>
-    <div class="section-title">Messages exist only in transit</div>
-    <div class="section-sub" style="margin-bottom: 32px;">
-      Every message is encrypted post-quantum, split into 7 fragments,
-      and routed through nodes that see nothing — not the content,
-      not the sender, not the receiver.
-    </div>
-
-    <div class="diagram">
-<span class="line comment">┌─────────────────────────────────────────────────────────────────────────┐</span>
-<span class="line">│                          POLYGONE TRANSIT LAYER                           │</span>
-<span class="line comment">└─────────────────────────────────────────────────────────────────────────┘</span>
-<span class="line"></span>
-<span class="line"><span class="white">  Alice</span>  <span class="comment">────────────── step 1: ML-KEM-1024 handshake ──────────────▶</span>  <span class="white">Bob</span></span>
-<span class="line">           <span class="yellow">KEM public key</span>                               <span class="yellow">KEM secret key</span></span>
-<span class="line">                 │                                               ▲</span>
-<span class="line">                 ▼                                               │</span>
-<span class="line">           <span class="comment">─────────────────────────────────────────────────────</span></span>
-<span class="line">                          <span class="green">Shared secret established</span></span>
-<span class="line">           <span class="comment">─────────────────────────────────────────────────────</span></span>
-<span class="line">                 │                                               │</span>
-<span class="line">                 ▼                                               │</span>
-<span class="line">           <span class="white">step 2: AES-256-GCM encrypts the message</span></span>
-<span class="line">           <span class="hi">encrypted payload (opaque to relay)</span></span>
-<span class="line">                 │</span>
-<span class="line">                 ▼</span>
-<span class="line">           <span class="white">step 3: Shamir 4-of-7 splits into 7 fragments</span></span>
-<span class="line">           <span class="accent">[f1] [f2] [f3] [f4] [f5] [f6] [f7]</span></span>
-<span class="line">                 │</span>
-<span class="line">                 ▼</span>
-<span class="line">     <span class="comment">────────── relay (knows nothing) ──────────</span></span>
-<span class="line">     <span class="red">no plaintext · no keys · no sender · no receiver</span></span>
-<span class="line">     <span class="comment">─────────────────────────────────────────</span></span>
-<span class="line">                 │</span>
-<span class="line">                 ▼</span>
-<span class="line">           <span class="white">step 4: Bob receives ≥4 fragments → reconstructs</span></span>
-<span class="line">           <span class="green">✓ Message delivered · Relay has zero knowledge</span></span>
-<span class="line">           <span class="green">✓ Message expired after TTL · Zero trace</span></span>
-<span class="line"></span>
-<span class="line comment">┌─────────────────────────────────────────────────────────────────────────┐</span>
-<span class="line">│  Relay: <span class="red">transfers opaque bytes only</span>                                  │</span>
-<span class="line">│  Observer: <span class="red">cannot prove a message existed</span>                          │</span>
-<span class="line">│  Quantum computer: <span class="red">cannot break ML-KEM-1024</span> (NIST FIPS 203)       │</span>
-<span class="line">│  Fragment loss: <span class="green">tolerated — 4 of 7 recover the message</span>             │</span>
-<span class="line comment">└─────────────────────────────────────────────────────────────────────────┘</span>
-    </div>
-  </div>
-</section>
-
-<!-- ═══════════════════════════════════════════════════════════
-     CRYPTOGRAPHIC STACK
-═══════════════════════════════════════════════════════════ -->
-<section>
-  <div class="container reveal">
-    <div class="section-eyebrow">The stack</div>
-    <div class="section-title">Post-quantum by default</div>
-    <div class="section-sub" style="margin-bottom: 32px;">
-      Every layer uses standard, peer-reviewed algorithms.
-      No Snake Oil. No marketing. Real math.
-    </div>
-
-    <div class="crypto-grid">
-      <div class="crypto-card">
-        <div class="algo">ML-KEM-1024</div>
-        <div class="standard">NIST FIPS 203</div>
-        <div class="purpose">Post-quantum key exchange. Quantum computers cannot break it in reasonable time.</div>
-        <div class="status">In production</div>
-      </div>
-      <div class="crypto-card">
-        <div class="algo">ML-DSA-87</div>
-        <div class="standard">NIST FIPS 204</div>
-        <div class="purpose">Post-quantum digital signatures. Identity and non-repudiation.</div>
-        <div class="status">In production</div>
-      </div>
-      <div class="crypto-card">
-        <div class="algo">AES-256-GCM</div>
-        <div class="standard">NIST SP 800-38D</div>
-        <div class="purpose">Authenticated symmetric encryption. Payload integrity + confidentiality.</div>
-        <div class="status">In production</div>
-      </div>
-      <div class="crypto-card">
-        <div class="algo">BLAKE3</div>
-        <div class="standard"> — </div>
-        <div class="purpose">Fast cryptographic hash. Fragment IDs, key derivation, domain separation.</div>
-        <div class="status">In production</div>
-      </div>
-      <div class="crypto-card">
-        <div class="algo">Shamir 4-of-7</div>
-        <div class="standard"> — </div>
-        <div class="purpose">Secret sharing scheme. Split a message into 7 shares. Recover from 4.</div>
-        <div class="status">In production</div>
-      </div>
-      <div class="crypto-card">
-        <div class="algo">TCP + relais</div>
-        <div class="standard">TCP · relais · annonce UDP</div>
-        <div class="purpose">Transport pair-à-pair direct, repli par relais quand le NAT bloque, découverte locale par annonce.</div>
-        <div class="status" style="color: var(--yellow);">Mono-saut prouvé · multi-saut absent</div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ═══════════════════════════════════════════════════════════
-     PROJECT STATE
-═══════════════════════════════════════════════════════════ -->
-<section id="status">
-  <div class="container reveal">
-    <div class="section-eyebrow">Project state</div>
-    <div class="section-title">What works. What's next.</div>
-    <div class="section-sub" style="margin-bottom: 32px;">
-      Honesty first. We don't sell vaporware. Here is the exact status of the Polygone project today.
-    </div>
-
-    <div class="crypto-grid">
-      <div class="crypto-card">
-        <div class="algo" style="color: var(--green)">✓ Available (MVP)</div>
-        <div class="purpose" style="margin-top: 16px;">
-          <ul style="padding-left: 16px; line-height: 2;">
-            <li><strong>Crypto core:</strong> ML-KEM-1024, AES-256-GCM, Shamir 4/7</li>
-            <li><strong>CLI &amp; TUI:</strong> Minimalist terminal interface</li>
-            <li><strong>Local Demo:</strong> Simulated local routing &amp; fragmentation</li>
-          </ul>
+  <main id="main">
+    <section class="hero">
+      <div class="wrap">
+        <div class="hero__mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="46" height="46" fill="none">
+            <polygon points="16,2 30,10 30,22 16,30 2,22 2,10" stroke="currentColor" stroke-width="1.4"/>
+            <polygon points="16,9 23.5,13.2 23.5,21.8 16,26 8.5,21.8 8.5,13.2" stroke="currentColor" stroke-width=".8" opacity=".55"/>
+            <circle cx="16" cy="17.5" r="1.4" fill="currentColor"/>
+          </svg>
+        </div>
+        <h1>La confidentialité et le calcul, sans plateforme au milieu.</h1>
+        <p class="hero__tagline">« Tes données sont à toi. Personne ne doit les voir, les toucher ou même savoir qu'elles existent. »</p>
+        <p class="hero__lead">
+          Polygone est un produit local-first : une identité sur votre machine, un transport
+          chiffré entre pairs, des ressources mesurées que vous choisissez de partager, et des
+          services qui s'exécutent sans compte cloud obligatoire.
+        </p>
+        <div class="hero__actions">
+          <a class="btn btn--primary" href="./portal.html">Ouvrir Polygone Portal</a>
+          <a class="btn" href="#installer">Installer</a>
+          <a class="btn btn--ghost" href="https://github.com/lvs0/Polygone-Network" rel="noopener">Code source</a>
+        </div>
+        <div class="hero__facts">
+          <span class="fact"><strong>AGPL-3.0-or-later</strong></span>
+          <span class="fact">Local-first</span>
+          <span class="fact">Sans compte</span>
+          <span class="fact">Sans télémétrie</span>
+          <span class="fact">Linux x86_64 validé</span>
         </div>
       </div>
-      <div class="crypto-card">
-        <div class="algo" style="color: var(--yellow)">⟳ Building</div>
-        <div class="purpose" style="margin-top: 16px;">
-          <ul style="padding-left: 16px; line-height: 2;">
-            <li><strong>True P2P:</strong> Multi-node DHT routing over network</li>
-            <li><strong>Distribution:</strong> Zero-friction signed binaries</li>
-            <li><strong>Persistence:</strong> Secure identity storage</li>
-          </ul>
+    </section>
+
+    <section class="section" id="produit">
+      <div class="wrap">
+        <div class="section__head">
+          <p class="section__eyebrow">Ce qui existe réellement</p>
+          <h2 class="section__title">Un produit, trois couches, des états honnêtes.</h2>
+          <p class="section__lead">
+            Chaque service affiche son état déclaré. « Partiel » signifie qu'une partie du parcours
+            manque encore. Une fonctionnalité non terminée n'est jamais présentée comme opérationnelle.
+          </p>
+        </div>
+
+        <div class="features">
+          <article class="feature">
+            <div class="feature__top">
+              <span class="feature__icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 5h16v11H8l-4 4z"/><path d="M8 9h8M8 12h5"/></svg></span>
+              <span class="feature__name">Messages</span>
+              <span class="badge badge--live">live</span>
+            </div>
+            <p class="feature__desc">Chiffrés de bout en bout, fragmentés, éphémères. Le relais route des octets opaques ; il ne lit pas le contenu et ne stocke rien.</p>
+            <div class="feature__foot"><span class="small muted">CLI · relais requis</span></div>
+          </article>
+
+          <article class="feature">
+            <div class="feature__top">
+              <span class="feature__icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/></svg></span>
+              <span class="feature__name">Drive</span>
+              <span class="badge badge--live">live</span>
+            </div>
+            <p class="feature__desc">Transfert de fichiers chiffré par fragments, avec vérification d'intégrité BLAKE3. Le destinataire reconstruit le fichier.</p>
+            <div class="feature__foot"><span class="small muted">CLI · pas d'upload Portal</span></div>
+          </article>
+
+          <article class="feature">
+            <div class="feature__top">
+              <span class="feature__icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.4"/></svg></span>
+              <span class="feature__name">Hide</span>
+              <span class="badge badge--live">live</span>
+            </div>
+            <p class="feature__desc">Proxy SOCKS5 local vers un nœud de sortie, à travers le relais aveugle. Un saut réel. Pas de promesse d'anonymat multi-hop.</p>
+            <div class="feature__foot"><span class="small muted">SOCKS5 · 1 saut</span></div>
+          </article>
+
+          <article class="feature">
+            <div class="feature__top">
+              <span class="feature__icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg></span>
+              <span class="feature__name">Compute</span>
+              <span class="badge badge--live">live local</span>
+            </div>
+            <p class="feature__desc">Réservation mesurée de CPU, RAM, GPU et stockage. Tâches echo/blake3 bornées, sortie dont le hash BLAKE3 est recalculé ; signature ML-DSA-65 seulement avec exécuteur local attaché. Exécution distante L1 sur pair appairé.</p>
+            <div class="feature__foot"><span class="small muted">Local + distant vérifié</span></div>
+          </article>
+
+          <article class="feature">
+            <div class="feature__top">
+              <span class="feature__icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg></span>
+              <span class="feature__name">Polygone Portal</span>
+              <span class="badge badge--new">nouveau</span>
+            </div>
+            <p class="feature__desc">L'interface locale de référence : accueil, favoris, services, paramètres, réseau, activité et compute. Branchée sur les routes réelles de la gateway.</p>
+            <div class="feature__foot"><span class="small muted">PWA · responsive · local-first</span></div>
+          </article>
+
+          <article class="feature">
+            <div class="feature__top">
+              <span class="feature__icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="3"/><path d="M12 3a4 4 0 0 1 0 6M12 21a4 4 0 0 1 0-6M3 12a4 4 0 0 1 6 0M21 12a4 4 0 0 1-6 0"/></svg></span>
+              <span class="feature__name">Petals · IA locale</span>
+              <span class="badge badge--partial">partiel</span>
+            </div>
+            <p class="feature__desc">Inférence locale via Ollama, sans fournisseur cloud, sans crédit, sans quota externe. L'inférence distribuée n'est pas branchée.</p>
+            <div class="feature__foot"><span class="small muted">Ollama requis</span></div>
+          </article>
+
+          <article class="feature">
+            <div class="feature__top">
+              <span class="feature__icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg></span>
+              <span class="feature__name">Serverless</span>
+              <span class="badge badge--partial">partiel</span>
+            </div>
+            <p class="feature__desc">Spécification de quorum et découpage présents. Le dispatch réel vers des nœuds distincts n'est pas prouvé : un test local ne suffit pas.</p>
+            <div class="feature__foot"><span class="small muted">Quorum non branché</span></div>
+          </article>
+
+          <article class="feature">
+            <div class="feature__top">
+              <span class="feature__icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="2"/><circle cx="5" cy="5" r="1.6"/><circle cx="19" cy="5" r="1.6"/><circle cx="5" cy="19" r="1.6"/><circle cx="19" cy="19" r="1.6"/><path d="m6.2 6.2 4 4M17.8 6.2l-4 4M6.2 17.8l4-4M17.8 17.8l-4-4"/></svg></span>
+              <span class="feature__name">Mesh · découverte LAN</span>
+              <span class="badge badge--partial">partiel</span>
+            </div>
+            <p class="feature__desc">Découverte best-effort sur les interfaces explicitement autorisées. Aucune annonce sur VPN ou loopback. Pas de Bluetooth ni de Wi-Fi Direct.</p>
+            <div class="feature__foot"><span class="small muted">CLI · non authentifié</span></div>
+          </article>
         </div>
       </div>
-      <div class="crypto-card">
-        <div class="algo" style="color: var(--text-muted)">○ Planned</div>
-        <div class="purpose" style="margin-top: 16px;">
-          <ul style="padding-left: 16px; line-height: 2;">
-            <li><strong>Services:</strong> Drive, Hide, Compute, AI Runtime</li>
-            <li><strong>Interfaces:</strong> Desktop &amp; Mobile GUI</li>
-            <li><strong>Mesh Network:</strong> LAN discovery &amp; local compute sharing</li>
-          </ul>
+    </section>
+
+    <section class="section" id="architecture">
+      <div class="wrap">
+        <div class="section__head">
+          <p class="section__eyebrow">Architecture</p>
+          <h2 class="section__title">Un socle, des ressources, des services.</h2>
+          <p class="section__lead">
+            Une seule surface produit : le binaire <span class="mono">polygone</span>, le daemon
+            <span class="mono">polygoned</span>, la gateway locale et le Portal. Pas une collection
+            d'applications indépendantes.
+          </p>
+        </div>
+
+        <div class="layers">
+          <div class="layer">
+            <div class="layer__name">Socle</div>
+            <div class="layer__desc">
+              <strong>Identité locale, cryptographie post-quantique, transport chiffré, relais aveugle, découverte et confiance.</strong>
+              ML-KEM-1024 (FIPS 203), ML-DSA-65 (FIPS 204), AES-256-GCM, BLAKE3, Shamir 4-sur-7.
+              Le relais voit l'IP source et les identifiants de routage — il ne voit pas le contenu.
+            </div>
+          </div>
+          <div class="layer">
+            <div class="layer__name">Ressources</div>
+            <div class="layer__desc">
+              <strong>CPU, RAM, GPU, stockage et réseau mesurés, plafonnés, réservés et restitués.</strong>
+              Désactivé par défaut. Le consentement est explicite. Un plafond de palier n'est pas un
+              quota OS : tant que <span class="mono">enforced</span> vaut 0, l'interface l'écrit.
+            </div>
+          </div>
+          <div class="layer">
+            <div class="layer__name">Services</div>
+            <div class="layer__desc">
+              <strong>Messages, Drive, Hide, Compute, IA locale, Serverless, Gateway et SDK.</strong>
+              Chaque service déclare son état, son modèle de confidentialité, ses limites et ses
+              erreurs. Aucun service absent n'est simulé.
+            </div>
+          </div>
         </div>
       </div>
-    </div>
-  </div>
-</section>
+    </section>
 
-<!-- ═══════════════════════════════════════════════════════════
-     INTERFACE
-═══════════════════════════════════════════════════════════ -->
-<section>
-  <div class="container reveal">
-    <div class="section-eyebrow">Interface</div>
-    <div class="section-title">Arrow-key dashboard</div>
-    <div class="section-sub" style="margin-bottom: 32px;">
-      One command. No YAML. No config file. Every service visible at a glance.
-    </div>
+    <section class="section" id="limites">
+      <div class="wrap">
+        <div class="section__head">
+          <p class="section__eyebrow">Limites connues</p>
+          <h2 class="section__title">Ce que Polygone ne promet pas.</h2>
+          <p class="section__lead">
+            Un produit sérieux nomme ses limites. Celles-ci sont mesurées ou explicitement non
+            prouvées ; elles ne sont pas des objectifs marketing.
+          </p>
+        </div>
 
-    <div class="tui-frame">
-      <div class="tui-bar">
-        <div class="tui-dot r"></div>
-        <div class="tui-dot y"></div>
-        <div class="tui-dot g"></div>
-        <div class="tui-title">polygone — terminal dashboard</div>
+        <div class="limits">
+          <div class="limit"><span class="limit__mark" aria-hidden="true">✕</span><div class="limit__body"><strong>Pas d'anonymat réseau</strong>Le relais voit l'IP source. Hide fait un saut réel, pas un circuit multi-hop anonyme.</div></div>
+          <div class="limit"><span class="limit__mark" aria-hidden="true">✕</span><div class="limit__body"><strong>Pas de RAM distante magique</strong>Polygone déporte des tâches ; il ne transforme pas la RAM d'un pair en RAM locale.</div></div>
+          <div class="limit"><span class="limit__mark" aria-hidden="true">✕</span><div class="limit__body"><strong>Pas de stockage permanent promis</strong>Le ledger ne conserve pas l'historique de consommation. Drive ne promet pas de réplication distribuée.</div></div>
+          <div class="limit"><span class="limit__mark" aria-hidden="true">✕</span><div class="limit__body"><strong>macOS et Windows non prouvés</strong>Linux x86_64 est la référence validée. Une compilation n'est pas un fonctionnement.</div></div>
+          <div class="limit"><span class="limit__mark" aria-hidden="true">✕</span><div class="limit__body"><strong>Pas de jeton, pas de marketplace</strong>Aucun POLY, aucune spéculation. Le socle est gratuit et le reste.</div></div>
+          <div class="limit"><span class="limit__mark" aria-hidden="true">✕</span><div class="limit__body"><strong>Gateway loopback par défaut</strong>Hors loopback, jeton porteur de 32 caractères minimum. Pas de TLS ni d'authentification de lecture. Ne pas l'exposer sur Internet en l'état.</div></div>
+        </div>
       </div>
-      <div class="tui-body">╔══════════════════════════════════════════════════════════════╗
-║   ⬡  P O L Y G O N E   ·   v1.0.0   ·   Online          ║
-╠══════════════════════════════════════════════════════════════╣
-║  [Dashboard]   [Favorites]   [Services]   [Composer]   [⚙] ║
-╠══════════════════════════════════════════════════════════════╣
-║                                                              ║
-║   ◈ Session       <span class="accent">ACTIVE</span>       Peers: <span class="green">3</span>    Fragments: <span class="yellow">12</span>   ║
-║   ─────────────────────────────────────────────────────     ║
-║   ◈ Crypto   ML-KEM-1024 · AES-256-GCM · BLAKE3            ║
-║              Key: <span class="green">✓</span>   Sig: <span class="green">✓</span>   Frag: <span class="green">✓</span>                           ║
-║   ─────────────────────────────────────────────────────     ║
-║   ◈ Services                                                     ║
-║     drive    <span class="green">running</span>   <span class="bright">2/7 peers</span>   encrypted · sharded      ║
-║     hide     <span class="green">running</span>   <span class="bright">0 proxies</span>   SOCKS5 mesh           ║
-║     brain    <span class="yellow">idle</span>      <span class="bright">model: gemma4</span>                       ║
-║     compute  <span class="green">running</span>   <span class="bright">CPU 12% · RAM 4.2 GB</span>              ║
-║   ─────────────────────────────────────────────────────     ║
-║   ◈ Network   P2P: <span class="green">●</span> 127.0.0.1:0   Relay: <span class="green">connected</span>    ║
-║   ◈ Transit   Sent: 47.2 MB  ·  Rcvd: 38.1 MB  ·  Drops: 0 ║
-║   ─────────────────────────────────────────────────────     ║
-║   ◈ Memory    0/1024 fragments cached  ·  TTL: 3600s      ║
-╚══════════════════════════════════════════════════════════════╝
-<span class="text-muted">↑↓ navigate · Enter select · q quit · ? help</span></div>
+    </section>
+
+    <section class="section" id="installer">
+      <div class="wrap">
+        <div class="section__head">
+          <p class="section__eyebrow">Installation</p>
+          <h2 class="section__title">De zéro au Portal, sans compte.</h2>
+          <p class="section__lead">Linux x86_64 est la plateforme de référence immédiate. Les autres plateformes ne sont pas annoncées comme supportées sans preuve.</p>
+        </div>
+
+        <div class="install">
+          <div class="steps">
+            <div class="step">
+              <span class="step__num">1</span>
+              <div>
+                <div class="step__title">Installer les binaires et les ressources web</div>
+                <p class="step__text">L'installateur vérifie une empreinte SHA256 récupérée sur la même origine HTTPS. Il refuse une archive dont l'empreinte est absente ou différente.</p>
+                <pre class="code"><span class="prompt">$</span> curl --proto '=https' --tlsv1.2 -fsSL \
+  https://raw.githubusercontent.com/lvs0/Polygone-Network/main/install.sh | bash</pre>
+              </div>
+            </div>
+            <div class="step">
+              <span class="step__num">2</span>
+              <div>
+                <div class="step__title">Démarrer le daemon et la gateway</div>
+                <p class="step__text">Le daemon mesure les ressources. La gateway sert l'API et le Portal sur la boucle locale.</p>
+                <pre class="code"><span class="prompt">$</span> polygoned
+<span class="prompt">$</span> polygone-gateway</pre>
+              </div>
+            </div>
+            <div class="step">
+              <span class="step__num">3</span>
+              <div>
+                <div class="step__title">Ouvrir Polygone Portal</div>
+                <p class="step__text">Le Portal lit les routes réelles. Sans daemon, il affiche « non mesuré » — jamais un zéro rassurant.</p>
+                <pre class="code">http://127.0.0.1:8088/portal.html</pre>
+              </div>
+            </div>
+            <p class="note">
+              Depuis les sources : <span class="mono">cargo build --workspace --release</span>.
+              L'empreinte SHA256 détecte une corruption ou une substitution sur le trajet ; elle ne
+              prouve pas une release publiée non compromise. Aucune signature détachée n'est vérifiée.
+            </p>
+          </div>
+
+          <div class="portal__frame" aria-label="Aperçu schématique du Portal">
+            <div class="portal__bar">
+              <span class="portal__dot"></span><span class="portal__dot"></span><span class="portal__dot"></span>
+              <span class="portal__label">POLYGONE PORTAL · LOCAL</span>
+            </div>
+            <div class="portal__grid">
+              <div class="portal__cell"><strong>Accueil</strong><span>état du nœud</span></div>
+              <div class="portal__cell"><strong>Favoris</strong><span>vos raccourcis</span></div>
+              <div class="portal__cell"><strong>Services</strong><span>états réels</span></div>
+              <div class="portal__cell"><strong>Paramètres</strong><span>limites et identité</span></div>
+            </div>
+            <div class="portal__spaces">
+              <div class="portal__space"><b>Réseau</b><span>pairs appairés, révocation locale, latence mesurée</span></div>
+              <div class="portal__space"><b>Activité</b><span>événements et tâches réellement observés</span></div>
+              <div class="portal__space"><b>Compute</b><span>ressources mesurées, sorties vérifiées et signature conditionnelle</span></div>
+            </div>
+            <div style="margin-top:16px"><a class="btn btn--primary" href="./portal.html">Ouvrir le Portal</a></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="confidentialite">
+      <div class="wrap">
+        <div class="section__head">
+          <p class="section__eyebrow">Confidentialité</p>
+          <h2 class="section__title">Pas de compte. Pas de télémétrie. Pas de cloud obligatoire.</h2>
+        </div>
+        <div class="features">
+          <article class="feature">
+            <div class="feature__top"><span class="feature__name">Vos clés restent locales</span></div>
+            <p class="feature__desc">L'identité vit dans <span class="mono">~/.polygone</span>. L'API ne publie que les clés publiques ; les clés secrètes ne sont même pas désérialisées par la gateway.</p>
+          </article>
+          <article class="feature">
+            <div class="feature__top"><span class="feature__name">Aucune télémétrie</span></div>
+            <p class="feature__desc">Le Portal n'envoie aucune requête hors de l'origine locale. Ses préférences restent dans le navigateur.</p>
+          </article>
+          <article class="feature">
+            <div class="feature__top"><span class="feature__name">Code vérifiable</span></div>
+            <p class="feature__desc">AGPL-3.0-or-later. Les contrats d'API, le modèle de menace et les preuves de test sont dans le dépôt.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="docs">
+      <div class="wrap">
+        <div class="section__head">
+          <p class="section__eyebrow">Documents</p>
+          <h2 class="section__title">Comprendre, installer, développer.</h2>
+        </div>
+        <div class="features">
+          <article class="feature">
+            <div class="feature__top"><span class="feature__name">Utilisateur</span></div>
+            <p class="feature__desc">Guide du Portal, installation, désinstallation, dépannage et récupération d'identité.</p>
+            <div class="feature__foot"><a class="small" href="https://github.com/lvs0/Polygone-Network/blob/main/docs/PORTAL.md" rel="noopener">Guide du Portal →</a></div>
+          </article>
+          <article class="feature">
+            <div class="feature__top"><span class="feature__name">Développeur</span></div>
+            <p class="feature__desc">Contrats de l'API locale, architecture, protocole du relais, CLI et SDK.</p>
+            <div class="feature__foot"><a class="small" href="https://github.com/lvs0/Polygone-Network/blob/main/docs/architecture/API-CONTRACTS.md" rel="noopener">Contrats d'API →</a></div>
+          </article>
+          <article class="feature">
+            <div class="feature__top"><span class="feature__name">Sécurité</span></div>
+            <p class="feature__desc">Modèle de menace par service, politique de divulgation et limites assumées.</p>
+            <div class="feature__foot"><a class="small" href="https://github.com/lvs0/Polygone-Network/blob/main/docs/THREAT-MODEL-SERVICES.md" rel="noopener">Modèle de menace →</a></div>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-foot">
+    <div class="wrap site-foot__row">
+      <span>Polygone · v2.1.0</span>
+      <a href="https://github.com/lvs0/Polygone-Network" rel="noopener">Source</a>
+      <a href="./portal.html">Portal</a>
+      <a href="https://github.com/lvs0/Polygone-Network/blob/main/SECURITY.md" rel="noopener">Sécurité</a>
+      <span class="site-foot__license">AGPL-3.0-or-later · aucun jeton · aucune publicité</span>
     </div>
-  </div>
-</section>
-
-<!-- ═══════════════════════════════════════════════════════════
-     FEATURES
-═══════════════════════════════════════════════════════════ -->
-<section>
-  <div class="container reveal">
-    <div class="section-eyebrow">Status</div>
-    <div class="section-title">Status by feature</div>
-    <div class="section-sub" style="margin-bottom: 32px;">
-      Not just a roadmap. A realistic overview of what is currently implemented, in progress, or planned.
-    </div>
-
-    <div class="features-grid">
-      <div class="feature">
-        <div class="feature-icon">💬</div>
-        <div class="feature-title">Ephemeral Messaging <span class="feat-badge wip">Building</span></div>
-        <div class="feature-desc">Messages encrypted end-to-end, fragmented through the mesh, TTL-based expiry. No server, no logs, no metadata.</div>
-      </div>
-      <div class="feature">
-        <div class="feature-icon">🔐</div>
-        <div class="feature-title">Post-Quantum Crypto <span class="feat-badge live">Live</span></div>
-        <div class="feature-desc">ML-KEM-1024 key exchange + ML-DSA-87 signatures. Quantum computers cannot break the encryption.</div>
-      </div>
-      <div class="feature">
-        <div class="feature-icon">🖥️</div>
-        <div class="feature-title">Compute Lending <span class="feat-badge plan">Planned</span></div>
-        <div class="feature-desc">Idle GPU/CPU cycles lent to peers. Earn karma. Run distributed LLM inference via the Petals protocol.</div>
-      </div>
-      <div class="feature">
-        <div class="feature-icon">📦</div>
-        <div class="feature-title">Distributed Drive <span class="feat-badge plan">Planned</span></div>
-        <div class="feature-desc">Files encrypted, sharded 4-of-7, distributed across peers. Recover from any 4 of 7. No single point of failure.</div>
-      </div>
-      <div class="feature">
-        <div class="feature-icon">🌐</div>
-        <div class="feature-title">Hide Proxy <span class="feat-badge plan">Planned</span></div>
-        <div class="feature-desc">SOCKS5 proxy through the mesh. No exit node logs. No ISP tracking. Traffic looks like random encrypted bytes.</div>
-      </div>
-      <div class="feature">
-        <div class="feature-icon">🧠</div>
-        <div class="feature-title">AI Orchestrator <span class="feat-badge plan">Planned</span></div>
-        <div class="feature-desc">Plan-based AI orchestration. Local LLM interface (Ollama, llama.cpp, Notch SLM). SSE events. Extensible service model.</div>
-      </div>
-      <div class="feature">
-        <div class="feature-icon">🔀</div>
-        <div class="feature-title">P2P Transport <span class="feat-badge wip">Building</span></div>
-        <div class="feature-desc">TCP direct entre pairs, repli par relais à un saut quand le NAT bloque, découverte locale par annonce UDP. Aucun transfert de port à ouvrir. Le multi-saut et le NAT traversal automatique ne sont pas implémentés.</div>
-      </div>
-      <div class="feature">
-        <div class="feature-icon">⏱️</div>
-        <div class="feature-title">TUI Dashboard <span class="feat-badge wip">Building</span></div>
-        <div class="feature-desc">ratatui. Six écrans modaux : accueil, aide, sortie, envoi de clé, envoi de message, réception par collage. Navigation au clavier. Pas encore de graphiques ni de métriques temps réel.
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ═══════════════════════════════════════════════════════════
-     INSTALL
-═══════════════════════════════════════════════════════════ -->
-<section id="install">
-  <div class="container reveal">
-    <div class="section-eyebrow">Get started</div>
-    <div class="section-title">Build from source</div>
-    <div class="section-sub" style="margin-bottom: 32px;">
-      Currently developer-only. Requires Rust 1.75+. Pre-compiled binaries for regular users coming soon.
-    </div>
-
-    <div class="install-block">
-      <div class="install-header">$ <span>bash</span> — clone + build</div>
-<pre>
-<span class="prompt">$</span> <span class="cmd">git clone https://github.com/lvs0/Polygone-Network.git</span>
-<span class="comment"># Clones into Polygone-Network/</span>
-
-<span class="prompt">$</span> <span class="cmd">cd Polygone-Network</span>
-
-<span class="prompt">$</span> <span class="cmd">cargo build --release</span>
-<span class="comment"># Compiles all binaries (~2 min on modern hardware)</span>
-<span class="output">   Compiling polygone v1.0.0
-    Finished release [optimized] target(s) in 1m 54s</span>
-
-<span class="prompt">$</span> <span class="cmd">./target/release/polygone --help</span>
-<span class="output">Post-quantum ephemeral transit network.
-
-  menu     Launch the interactive TUI dashboard
-  status   Show system status
-  test     Run the crypto self-test suite
-  serve    Start the web dashboard on :8080
-  send     Encrypt and fragment a message
-  receive  Reconstruct a message from fragments</span>
-
-<span class="prompt">$</span> <span class="cmd">./target/release/polygone test</span>
-<span class="output">  [1/5] ML-KEM-1024 round-trip      ✔
-  [2/5] AES-256-GCM encrypt/decrypt ✔
-  [3/5] Shamir 4-of-7               ✔
-  [4/5] Insufficient fragments      ✔
-  [5/5] Session round-trip          ✔
-  ✔ Tous les tests passent. Polygone est opérationnel.</span>
-</pre>
-    </div>
-  </div>
-</section>
-
-<!-- ═══════════════════════════════════════════════════════════
-     FOOTER
-═══════════════════════════════════════════════════════════ -->
-<footer>
-  <div class="container">
-    <div class="logo-hex" style="font-size: 40px;">⬡</div>
-    <div class="logo-name" style="font-size: 20px; margin-top: 8px;">POLYGONE</div>
-    <div class="footer-license">
-      MIT License · No investors · No token · No telemetry<br>
-      Built with care by the Polygone community · 2024–2026
-    </div>
-    <div class="footer-links">
-      <a href="https://github.com/lvs0/Polygone-Network" target="_blank">GitHub</a>
-      <a href="https://github.com/lvs0/Polygone-Network/releases" target="_blank">Releases</a>
-      <a href="https://github.com/lvs0/Polygone-Network/issues" target="_blank">Issues</a>
-    </div>
-  </div>
-</footer>
-
-<div class="footer-bottom">
-  <div class="container">
-    <span style="font-size: 11px; color: var(--text-muted);">
-      L'information n'existe pas. Elle traverse.
-    </span>
-  </div>
-</div>
-
-<script>
-  // Scroll reveal
-  const observer = new IntersectionObserver((entries) => {
-    entries.forEach(e => { if (e.isIntersecting) e.target.classList.add('visible'); });
-  }, { threshold: 0.1 });
-  document.querySelectorAll('.reveal').forEach(el => observer.observe(el));
-</script>
-<script src="./pwa.js" defer></script>
-
+  </footer>
 </body>
 </html>

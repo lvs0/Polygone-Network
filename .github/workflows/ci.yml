@@ -19,11 +19,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
-      # Windows est volontairement ABSENT : `daemon/src/resources/mod.rs` porte un
-      # `compile_error!` pour cette plateforme, donc ce job ne peut pas être vert.
-      # Un job bloquant qui échoue toujours n'est pas une matrice, c'est un badge
-      # rouge permanent qui apprend à ignorer la CI. Le portage est suivi par
-      # `windows-canary`, autorisé à échouer (CI.1).
+      # Windows n'entre pas dans la matrice complète : le daemon binaire et les
+      # composants Petals/relay/TUI restent hors périmètre. L'édition lite
+      # (CLI/gateway/node) est couverte par `windows-lite`, job bloquant étroit.
+      # Le canari workspace reste non bloquant pour ne pas transformer le portage
+      # complet en badge rouge permanent (CI.1).
       matrix:
         os: [ubuntu-latest, macos-latest]
     steps:
@@ -54,10 +54,29 @@ jobs:
       - name: Pourquoi l'échec est attendu
         shell: bash
         run: |
-          echo "Windows n'est pas supporté (ETAT-REEL.md §6)."
-          grep -n "compile_error" daemon/src/resources/mod.rs || true
+          echo "Le portage complet reste expérimental ; seule l'édition lite est bloquante."
+          grep -n "WindowsPlatform" daemon/src/resources/windows.rs || true
       - name: Compilation de l'espace de travail (échec autorisé)
         run: cargo build --workspace
+
+  windows-lite:
+    name: Windows lite — CLI/gateway/node, bloquant
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@8ade135a41bc03ea155e62e844d188df1ea18608 # v4
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        with:
+          toolchain: stable
+          targets: x86_64-pc-windows-msvc
+      - name: Build CLI, gateway and node
+        run: cargo build --release --target x86_64-pc-windows-msvc -p polygone-client -p polygone-gateway
+      - name: Verify binaries
+        shell: pwsh
+        run: |
+          $targetDir = "target\x86_64-pc-windows-msvc\release"
+          foreach ($bin in @("polygone.exe", "polygone-gateway.exe", "polygone-node.exe")) {
+            if (-not (Test-Path (Join-Path $targetDir $bin))) { throw "$bin absent" }
+          }
 
   smoke:
     name: Smoke / ${{ matrix.os }}
