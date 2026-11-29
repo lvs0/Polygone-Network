@@ -1,6 +1,8 @@
 name: Native installers
 
 on:
+  push:
+    branches: [ mission/portal-v1 ]
   workflow_dispatch:
 
 permissions:
